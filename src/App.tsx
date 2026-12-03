@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from './supabase';
 import { 
-  ShoppingBag, Search, Plus, Minus, Trash2, Bike, Store as StoreIcon, 
+  ShoppingBag, Search, Plus, Minus, Trash2, 
   MessageCircle, Settings, X, Check, ArrowRight, ShieldCheck, Sparkles, Image as ImageIcon
 } from 'lucide-react';
 
@@ -12,7 +12,6 @@ interface StoreData {
   whatsapp: string;
   primary_color: string;
   accent_color: string;
-  delivery_fee: number;
 }
 
 interface ProductItem {
@@ -39,7 +38,6 @@ export default function App() {
     whatsapp: '51981838571',
     primary_color: '#0f172a',
     accent_color: '#10b981',
-    delivery_fee: 10.00,
   });
 
   const [products, setProducts] = useState<ProductItem[]>([]);
@@ -50,14 +48,10 @@ export default function App() {
   const [showAdmin, setShowAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // Pedido
-  const [isDelivery, setIsDelivery] = useState(true);
+  // Dados rápidos do cliente
   const [customerName, setCustomerName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [address, setAddress] = useState('');
-  const [notes, setNotes] = useState('');
 
-  // Admin
+  // Painel Admin do Revendedor
   const [editPriceList, setEditPriceList] = useState<{ [productId: string]: number }>({});
   const [editActiveList, setEditActiveList] = useState<{ [productId: string]: boolean }>({});
   const [savingAdmin, setSavingAdmin] = useState(false);
@@ -130,7 +124,7 @@ export default function App() {
       const existing = prev.find(i => i.product.id === product.id);
       if (existing) {
         if (existing.quantity >= product.stock_quantity) {
-          alert('Quantidade máxima em estoque atingida!');
+          alert('Quantidade máxima disponível em estoque atingida!');
           return prev;
         }
         return prev.map(i =>
@@ -157,40 +151,23 @@ export default function App() {
   };
 
   const itemsTotal = cart.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
-  const deliveryTax = isDelivery ? Number(store.delivery_fee || 0) : 0;
-  const finalTotal = itemsTotal + deliveryTax;
 
   const handleSendWhatsApp = () => {
     if (cart.length === 0) return;
 
-    if (isDelivery && (!customerName.trim() || !address.trim())) {
-      alert('Por favor, informe seu Nome e Endereço para entrega!');
-      return;
-    }
-
     let msg = `🛍️ *NOVO PEDIDO - ${store.name.toUpperCase()}*\n`;
-    msg += `━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+    msg += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
     msg += `*ITENS DO PEDIDO:*\n`;
     cart.forEach(i => {
-      msg += `▫️ ${i.quantity}x ${i.product.name}\n   R$ ${i.unitPrice.toFixed(2)} un → *R$ ${(i.unitPrice * i.quantity).toFixed(2)}*\n`;
+      msg += `▫️ ${i.quantity}x ${i.product.name}\n   (R$ ${i.unitPrice.toFixed(2)} un) → *R$ ${(i.unitPrice * i.quantity).toFixed(2)}*\n`;
     });
 
-    msg += `\n━━━━━━━━━━━━━━━━━━━━━━\n`;
-    msg += `*Subtotal:* R$ ${itemsTotal.toFixed(2)}\n`;
-    if (isDelivery) {
-      msg += `*Tele-entrega:* R$ ${deliveryTax.toFixed(2)}\n`;
-      msg += `*Forma:* Tele-entrega\n`;
-    } else {
-      msg += `*Forma:* Retirada no Balcão\n`;
-    }
-    msg += `*TOTAL A PAGAR:* *R$ ${finalTotal.toFixed(2)}*\n`;
-    msg += `━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+    msg += `\n━━━━━━━━━━━━━━━━━━━━━\n`;
+    msg += `*TOTAL DO PEDIDO:* *R$ ${itemsTotal.toFixed(2)}*\n`;
+    msg += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
 
-    msg += `*DADOS DO CLIENTE:*\n`;
-    msg += `👤 *Nome:* ${customerName || 'Não informado'}\n`;
-    if (phone) msg += `📱 *WhatsApp:* ${phone}\n`;
-    if (isDelivery) msg += `📍 *Endereço:* ${address}\n`;
-    if (notes) msg += `📝 *Obs:* ${notes}\n`;
+    msg += `👤 *Cliente:* ${customerName.trim() || 'Não informado'}\n\n`;
+    msg += `Olá! Gostaria de fechar esse pedido. Como combinamos a entrega/retirada?`;
 
     const cleanWhats = store.whatsapp.replace(/\D/g, '');
     window.open(`https://wa.me/55${cleanWhats}?text=${encodeURIComponent(msg)}`, '_blank');
@@ -211,7 +188,7 @@ export default function App() {
         }, { onConflict: 'store_id,product_id' });
       }
 
-      alert('Configurações salvas!');
+      alert('Preços e produtos da loja atualizados com sucesso!');
       setShowAdmin(false);
       loadStoreData();
     } catch (e: any) {
@@ -230,7 +207,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans antialiased pb-32">
-      {/* Topo / Header Minimalista */}
+      {/* Topo / Header da Loja */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-xs">
         <div className="max-w-xl mx-auto px-4 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -251,7 +228,7 @@ export default function App() {
                 </span>
               </div>
               <p className="text-[11px] font-semibold text-slate-500 mt-0.5 flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3 text-emerald-600 inline" /> Atendimento Oficial
+                <ShieldCheck className="w-3 h-3 text-emerald-600 inline" /> Atendimento via WhatsApp
               </p>
             </div>
           </div>
@@ -285,13 +262,13 @@ export default function App() {
         <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 text-white p-5 rounded-3xl shadow-sm relative overflow-hidden">
           <div className="relative z-10 space-y-1.5">
             <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider bg-white/10 px-2.5 py-0.5 rounded-full text-slate-200">
-              <Sparkles className="w-3 h-3 text-amber-400" /> Coleção Disponível
+              <Sparkles className="w-3 h-3 text-amber-400" /> Catálogo Exclusivo
             </span>
             <h2 className="text-base font-black tracking-tight leading-snug">
-              Peças Selecionadas & Pronta Entrega
+              Escolha suas peças e finalize no WhatsApp
             </h2>
             <p className="text-xs text-slate-300 font-medium leading-relaxed">
-              Adicione os itens ao carrinho e confirme com a loja via WhatsApp.
+              Sem burocracia: monte sua sacola e combine o envio diretamente com a loja.
             </p>
           </div>
         </div>
@@ -303,7 +280,7 @@ export default function App() {
           <Search className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
           <input
             type="text"
-            placeholder="Buscar produto..."
+            placeholder="Buscar por nome ou modelo..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs font-medium placeholder-slate-400 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 shadow-2xs transition"
@@ -329,7 +306,7 @@ export default function App() {
                 : 'bg-white text-slate-600 border-slate-200'
             }`}
           >
-            Apenas Disponíveis
+            Apenas em Estoque
           </button>
         </div>
       </div>
@@ -356,7 +333,7 @@ export default function App() {
                   key={p.id}
                   className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden flex flex-col justify-between shadow-2xs hover:border-slate-400 transition"
                 >
-                  {/* Imagem / Placeholder */}
+                  {/* Espaço de Foto / Placeholder */}
                   <div className="w-full aspect-square bg-slate-100 relative overflow-hidden flex items-center justify-center">
                     {p.image_url ? (
                       <img 
@@ -414,7 +391,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Floating Cart Button */}
+      {/* Botão Flutuante de Carrinho */}
       {cart.length > 0 && !showCart && (
         <div className="fixed bottom-4 left-4 right-4 z-20 max-w-xl mx-auto">
           <button
@@ -425,7 +402,7 @@ export default function App() {
               <span className="bg-emerald-500 text-slate-950 font-black px-2 py-0.5 rounded-lg text-[10px]">
                 {cart.reduce((acc, i) => acc + i.quantity, 0)}
               </span>
-              <span>Itens no carrinho</span>
+              <span>Itens na sacola</span>
             </div>
             <div className="flex items-center gap-1.5 text-xs font-black">
               <span>R$ {itemsTotal.toFixed(2)}</span>
@@ -435,14 +412,14 @@ export default function App() {
         </div>
       )}
 
-      {/* Drawer do Carrinho */}
+      {/* Gaveta do Carrinho (Sem burocracia de frete) */}
       {showCart && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[92vh] overflow-y-auto space-y-4">
+          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h2 className="font-black text-sm text-slate-900">Seu Pedido</h2>
-                <p className="text-[11px] text-slate-400 font-medium">Revise antes de enviar para o WhatsApp</p>
+                <h2 className="font-black text-sm text-slate-900">Sua Sacola</h2>
+                <p className="text-[11px] text-slate-400 font-medium">Confirme seus itens para enviar no WhatsApp</p>
               </div>
               <button onClick={() => setShowCart(false)} className="p-1 text-slate-400 hover:text-slate-900 rounded-full">
                 <X className="w-5 h-5" />
@@ -450,7 +427,7 @@ export default function App() {
             </div>
 
             {/* Itens */}
-            <div className="divide-y divide-slate-100 max-h-40 overflow-y-auto space-y-2 pr-1">
+            <div className="divide-y divide-slate-100 max-h-52 overflow-y-auto space-y-2 pr-1">
               {cart.map(item => (
                 <div key={item.product.id} className="pt-2 flex items-center justify-between text-xs">
                   <div className="flex-1 pr-2">
@@ -478,77 +455,25 @@ export default function App() {
               ))}
             </div>
 
-            {/* Entrega */}
+            {/* Campo Rápido do Nome */}
             <div className="border-t border-slate-100 pt-3 space-y-2">
               <label className="text-[11px] font-black text-slate-800 uppercase tracking-wider block">
-                Forma de Recebimento
+                Seu Nome (para atendimento)
               </label>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setIsDelivery(false)}
-                  className={`py-2.5 rounded-xl font-extrabold border flex items-center justify-center gap-1.5 transition ${
-                    !isDelivery 
-                      ? 'bg-slate-900 text-white border-slate-900 shadow-2xs' 
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
-                  }`}
-                >
-                  <StoreIcon className="w-3.5 h-3.5" /> Balcão
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsDelivery(true)}
-                  className={`py-2.5 rounded-xl font-extrabold border flex items-center justify-center gap-1.5 transition ${
-                    isDelivery 
-                      ? 'bg-slate-900 text-white border-slate-900 shadow-2xs' 
-                      : 'bg-slate-50 text-slate-600 border-slate-200'
-                  }`}
-                >
-                  <Bike className="w-3.5 h-3.5" /> Tele (+R$ {Number(store.delivery_fee).toFixed(2)})
-                </button>
-              </div>
-
-              <div className="space-y-2 pt-1 text-xs">
-                <input
-                  type="text"
-                  placeholder="Seu Nome completo *"
-                  value={customerName}
-                  onChange={e => setCustomerName(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-slate-900 font-medium"
-                />
-                <input
-                  type="text"
-                  placeholder="Seu WhatsApp (opcional)"
-                  value={phone}
-                  onChange={e => setPhone(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-slate-900 font-medium"
-                />
-
-                {isDelivery && (
-                  <input
-                    type="text"
-                    placeholder="Endereço Completo (Rua, nº, bairro) *"
-                    value={address}
-                    onChange={e => setAddress(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-slate-900 font-medium"
-                  />
-                )}
-
-                <input
-                  type="text"
-                  placeholder="Observação (troco, etc.)"
-                  value={notes}
-                  onChange={e => setNotes(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-slate-900 font-medium"
-                />
-              </div>
+              <input
+                type="text"
+                placeholder="Ex: Maria Eduarda"
+                value={customerName}
+                onChange={e => setCustomerName(e.target.value)}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-slate-900 font-medium text-xs"
+              />
             </div>
 
             {/* Total e Checkout */}
             <div className="border-t border-slate-100 pt-3 space-y-3">
               <div className="flex justify-between items-center text-xs font-black text-slate-900">
-                <span>Total a pagar:</span>
-                <span className="text-base font-black">R$ {finalTotal.toFixed(2)}</span>
+                <span>Total dos Produtos:</span>
+                <span className="text-base font-black">R$ {itemsTotal.toFixed(2)}</span>
               </div>
 
               <button
@@ -562,7 +487,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal Admin */}
+      {/* Painel do Revendedor (Configuração de Preços e Visibilidade) */}
       {showAdmin && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
           <div className="bg-white w-full max-w-md rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
@@ -577,6 +502,10 @@ export default function App() {
             </div>
 
             <div className="space-y-3">
+              <p className="text-xs text-slate-500 font-medium leading-relaxed">
+                Ajuste o preço de venda de cada peça e desmarque a caixinha caso não queira exibir o produto na sua vitrine:
+              </p>
+
               <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto pr-1">
                 {products.map(p => (
                   <div key={p.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
@@ -585,11 +514,11 @@ export default function App() {
                         type="checkbox"
                         checked={editActiveList[p.id] ?? true}
                         onChange={e => setEditActiveList(prev => ({ ...prev, [p.id]: e.target.checked }))}
-                        className="w-4 h-4 rounded text-slate-900 focus:ring-slate-900"
+                        className="w-4 h-4 rounded text-slate-900 focus:ring-slate-900 cursor-pointer"
                       />
                       <div>
                         <p className="font-extrabold text-slate-900 leading-tight">{p.name}</p>
-                        <p className="text-[10px] text-slate-400">Custo: R$ {Number(p.price).toFixed(2)}</p>
+                        <p className="text-[10px] text-slate-400">Custo Hub: R$ {Number(p.price).toFixed(2)} | Estoque: {p.stock_quantity}</p>
                       </div>
                     </div>
 
@@ -601,7 +530,7 @@ export default function App() {
                         min="0"
                         value={editPriceList[p.id] ?? Number(p.price)}
                         onChange={e => setEditPriceList(prev => ({ ...prev, [p.id]: parseFloat(e.target.value) || 0 }))}
-                        className="w-18 p-1.5 border border-slate-200 rounded-lg text-right font-black outline-none focus:border-slate-900 bg-slate-50"
+                        className="w-20 p-1.5 border border-slate-200 rounded-lg text-right font-black outline-none focus:border-slate-900 bg-slate-50"
                       />
                     </div>
                   </div>
@@ -616,7 +545,7 @@ export default function App() {
                 className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-black rounded-xl flex items-center justify-center gap-2 transition text-xs"
               >
                 <Check className="w-3.5 h-3.5" />
-                {savingAdmin ? 'Salvando...' : 'Salvar Preços'}
+                {savingAdmin ? 'Salvando...' : 'Salvar Alterações'}
               </button>
             </div>
           </div>
