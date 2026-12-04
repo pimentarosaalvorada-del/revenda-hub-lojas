@@ -37,15 +37,36 @@ interface CartItem {
 }
 
 export default function App() {
+  const hostname = window.location.hostname;
+  const hostParts = hostname.split('.');
+
+  // Identifica subdomínio (ex: elitesneaker.dominio.com ou elitesneaker.localhost)
+  // Ignora www, admin e domínios padrão da Vercel sem subdomínio próprio
+  let detectedSubdomain: string | null = null;
+  if (hostParts.length > 2) {
+    const firstPart = hostParts[0].toLowerCase();
+    if (firstPart !== 'www' && firstPart !== 'admin') {
+      // Se não for o prefixo padrão de projeto da Vercel
+      if (!hostname.includes('vercel.app') || hostParts.length > 3) {
+        detectedSubdomain = firstPart;
+      }
+    }
+  }
+
   const searchParams = new URLSearchParams(window.location.search);
   const pathname = window.location.pathname.replace(/^\/+|\/+$/g, '');
 
-  const isAdminParam = pathname === 'admin' || searchParams.get('admin') === 'true';
+  const isAdminParam = pathname === 'admin' || hostParts[0] === 'admin' || searchParams.get('admin') === 'true';
   const isRegisterParam = pathname === 'cadastro' || searchParams.get('cadastro') === 'true';
 
-  const storeSlug = pathname && pathname !== 'admin' && pathname !== 'cadastro'
+  // Ordem de resolução: 
+  // 1º Subdomínio (elitesneaker.meudominio.com)
+  // 2º Barra (/elitesneaker)
+  // 3º Query (?loja=elitesneaker)
+  // 4º Loja Modelo (padrão)
+  const storeSlug = detectedSubdomain || (pathname && pathname !== 'admin' && pathname !== 'cadastro'
     ? pathname
-    : (searchParams.get('loja') || 'loja-modelo');
+    : (searchParams.get('loja') || 'loja-modelo'));
 
   const [store, setStore] = useState<StoreData>({
     id: 'loja-modelo',
@@ -422,7 +443,9 @@ export default function App() {
                           </span>
                         </div>
                         <p className="text-xs text-slate-400 font-medium mt-0.5">
-                          Link: <a href={`/${s.slug}`} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline font-bold">/{s.slug}</a>
+                          Link direto: <a href={`/${s.slug}`} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline font-bold">/{s.slug}</a>
+                          {' '}ou{' '}
+                          <span className="font-bold text-slate-700">{s.slug}.meudominio.com</span>
                         </p>
                         <p className="text-xs text-slate-500 font-medium">WhatsApp: {s.whatsapp}</p>
                         {s.plano_vencimento && (
@@ -734,7 +757,7 @@ export default function App() {
                   <div className="flex items-center gap-2">
                     <div className="flex items-center border border-slate-200 rounded-lg bg-slate-50">
                       <button onClick={() => updateCartQtd(item.product.id, -1)} className="p-1 hover:bg-slate-200">
-                        <Minus className="w-3.5 h-3.5" />
+                        <Minus className="w-3 h-3" />
                       </button>
                       <span className="px-2 font-black text-xs">{item.quantity}</span>
                       <button onClick={() => updateCartQtd(item.product.id, 1)} className="p-1 hover:bg-slate-200">
