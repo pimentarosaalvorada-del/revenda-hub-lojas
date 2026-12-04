@@ -26,6 +26,7 @@ interface ProductItem {
   custom_price?: number;
   is_active?: boolean;
   category?: string;
+  subcategory?: string;
   colors?: string;
   size?: string;
   variants?: ProductVariant[];
@@ -70,7 +71,10 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'todos' | 'disponiveis'>('todos');
+  
+  // Filtros de Categoria, Subcategoria e Tamanho
   const [selectedCategory, setSelectedCategory] = useState<string>('todos');
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string>('todos');
   const [selectedSize, setSelectedSize] = useState<string>('todos');
   
   const [showCart, setShowCart] = useState(false);
@@ -143,7 +147,6 @@ export default function App() {
 
       const list: ProductItem[] = (baseProducts || []).map(p => {
         const custom = customMap.get(p.id);
-        // O preço padrão da vitrine é o price (varejo normal), a menos que o revendedor tenha alterado
         const defaultRetailPrice = Number(p.price);
         const finalPrice = custom?.custom_price !== undefined ? Number(custom.custom_price) : defaultRetailPrice;
         const active = custom?.is_active !== undefined ? custom.is_active : true;
@@ -308,6 +311,7 @@ export default function App() {
     }
   };
 
+  // Categorias disponíveis
   const availableCategories = useMemo(() => {
     const set = new Set<string>();
     products.forEach(p => {
@@ -316,6 +320,19 @@ export default function App() {
     return Array.from(set).sort();
   }, [products]);
 
+  // Subcategorias disponíveis (contextualizadas pela categoria selecionada se houver)
+  const availableSubcategories = useMemo(() => {
+    const set = new Set<string>();
+    products.forEach(p => {
+      const matchCat = selectedCategory === 'todos' || (p.category?.trim().toLowerCase() === selectedCategory.toLowerCase());
+      if (matchCat && p.subcategory?.trim()) {
+        set.add(p.subcategory.trim());
+      }
+    });
+    return Array.from(set).sort();
+  }, [products, selectedCategory]);
+
+  // Tamanhos disponíveis
   const availableSizes = useMemo(() => {
     const set = new Set<string>();
     products.forEach(p => {
@@ -330,15 +347,20 @@ export default function App() {
 
   const activeProducts = products.filter(p => p.is_active !== false);
   const filtered = activeProducts.filter(p => {
-    const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase());
+    const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase()) ||
+      (p.category && p.category.toLowerCase().includes(search.toLowerCase())) ||
+      (p.subcategory && p.subcategory.toLowerCase().includes(search.toLowerCase()));
+      
     const matchesStock = filterMode === 'todos' ? true : p.stock_quantity > 0;
     const matchesCategory = selectedCategory === 'todos' || (p.category?.trim().toLowerCase() === selectedCategory.toLowerCase());
+    const matchesSubcategory = selectedSubcategory === 'todos' || (p.subcategory?.trim().toLowerCase() === selectedSubcategory.toLowerCase());
+    
     const matchesSize = selectedSize === 'todos' || (
       p.variants && p.variants.length > 0
         ? p.variants.some(v => v.size.trim().toLowerCase() === selectedSize.toLowerCase() && v.stock_quantity > 0)
         : (p.size ? p.size.split(',').map(s => s.trim().toLowerCase()).includes(selectedSize.toLowerCase()) : false)
     );
-    return matchesSearch && matchesStock && matchesCategory && matchesSize;
+    return matchesSearch && matchesStock && matchesCategory && matchesSubcategory && matchesSize;
   });
 
   // ==========================================
@@ -452,6 +474,11 @@ export default function App() {
                       <p className="text-[11px] text-slate-400">
                         Custo Atacado Hub: <strong className="text-emerald-700">R$ {hubCost.toFixed(2)}</strong> | Estoque: <strong>{p.stock_quantity} un</strong>
                       </p>
+                      {p.category && (
+                        <p className="text-[10px] text-slate-400">
+                          {p.category} {p.subcategory ? `• ${p.subcategory}` : ''}
+                        </p>
+                      )}
                       {p.image_url && (
                         <button
                           onClick={() => handleDownloadImage(p.image_url!, p.name)}
@@ -574,7 +601,7 @@ export default function App() {
           <Search className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
           <input
             type="text"
-            placeholder="Buscar por modelo ou cor..."
+            placeholder="Buscar por modelo, cor ou categoria..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs font-medium placeholder-slate-400 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 shadow-2xs transition"
@@ -604,6 +631,7 @@ export default function App() {
           </button>
         </div>
 
+        {/* Barra de Categorias */}
         {availableCategories.length > 0 && (
           <div className="space-y-1">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block px-1">
@@ -611,7 +639,7 @@ export default function App() {
             </span>
             <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
               <button
-                onClick={() => setSelectedCategory('todos')}
+                onClick={() => { setSelectedCategory('todos'); setSelectedSubcategory('todos'); }}
                 className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
                   selectedCategory === 'todos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
                 }`}
@@ -621,7 +649,7 @@ export default function App() {
               {availableCategories.map(cat => (
                 <button
                   key={cat}
-                  onClick={() => setSelectedCategory(cat)}
+                  onClick={() => { setSelectedCategory(cat); setSelectedSubcategory('todos'); }}
                   className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
                     selectedCategory.toLowerCase() === cat.toLowerCase()
                       ? 'bg-slate-900 text-white border-slate-900'
@@ -635,6 +663,39 @@ export default function App() {
           </div>
         )}
 
+        {/* Barra de Subcategorias */}
+        {availableSubcategories.length > 0 && (
+          <div className="space-y-1">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block px-1">
+              Subcategorias
+            </span>
+            <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              <button
+                onClick={() => setSelectedSubcategory('todos')}
+                className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
+                  selectedSubcategory === 'todos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
+                }`}
+              >
+                Todas
+              </button>
+              {availableSubcategories.map(sub => (
+                <button
+                  key={sub}
+                  onClick={() => setSelectedSubcategory(sub)}
+                  className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
+                    selectedSubcategory.toLowerCase() === sub.toLowerCase()
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {sub}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Barra de Tamanhos */}
         {availableSizes.length > 0 && (
           <div className="space-y-1">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block px-1">
@@ -712,8 +773,8 @@ export default function App() {
                       <h3 className="font-extrabold text-xs text-slate-900 line-clamp-2 leading-snug group-hover:text-blue-600 transition">
                         {p.name}
                       </h3>
-                      {p.colors && (
-                        <p className="text-[10px] font-medium text-slate-400 mt-0.5 truncate">{p.colors}</p>
+                      {p.subcategory && (
+                        <p className="text-[10px] font-bold text-slate-400 mt-0.5 truncate">{p.subcategory}</p>
                       )}
                     </div>
 
@@ -891,7 +952,7 @@ export default function App() {
                       </button>
                       <span className="px-2 font-black text-xs">{item.quantity}</span>
                       <button onClick={() => updateCartQtd(index, 1)} className="p-1 hover:bg-slate-200">
-                        <Plus className="w-3.5 h-3.5" />
+                        <Plus className="w-3 h-3" />
                       </button>
                     </div>
                     <span className="font-black min-w-[50px] text-right text-slate-900">
