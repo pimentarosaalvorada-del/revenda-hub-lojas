@@ -3,8 +3,11 @@ import { supabase } from './supabase';
 import { 
   ShoppingBag, Search, Plus, Minus, Trash2, 
   MessageCircle, Settings, X, Check, ArrowRight, ShieldCheck, Sparkles, Image as ImageIcon,
-  UserPlus, Store, AlertCircle
+  UserPlus, Store, AlertCircle, Lock, ShieldAlert, Calendar, CheckCircle2, Ban
 } from 'lucide-react';
+
+// Senha Master para você acessar de qualquer celular/navegador
+const MASTER_PASSWORD = 'hub123';
 
 interface StoreData {
   id: string;
@@ -12,8 +15,10 @@ interface StoreData {
   slug: string;
   whatsapp: string;
   primary_color: string;
-  accent_color: string;
+  accent_color?: string;
   status?: string;
+  plano_vencimento?: string;
+  created_at?: string;
 }
 
 interface ProductItem {
@@ -33,13 +38,18 @@ interface CartItem {
 }
 
 export default function App() {
+  const searchParams = new URLSearchParams(window.location.search);
+  const isAdminParam = searchParams.get('admin') === 'true';
+  const isRegisterParam = searchParams.get('cadastro') === 'true';
+  const storeSlug = searchParams.get('loja') || 'loja-modelo';
+
+  // Estados da Loja Vitrine
   const [store, setStore] = useState<StoreData>({
     id: 'loja-modelo',
     name: 'Loja Modelo Hub',
     slug: 'loja-modelo',
     whatsapp: '51981838571',
     primary_color: '#0f172a',
-    accent_color: '#10b981',
     status: 'ativa',
   });
 
@@ -55,12 +65,12 @@ export default function App() {
   // Cliente
   const [customerName, setCustomerName] = useState('');
 
-  // Painel Admin Revendedor
+  // Painel Admin Revendedor (Própria Loja)
   const [editPriceList, setEditPriceList] = useState<{ [productId: string]: number }>({});
   const [editActiveList, setEditActiveList] = useState<{ [productId: string]: boolean }>({});
   const [savingAdmin, setSavingAdmin] = useState(false);
 
-  // Formulário de Cadastro de Revendedor
+  // Cadastro de Novo Revendedor
   const [regName, setRegName] = useState('');
   const [regSlug, setRegSlug] = useState('');
   const [regWhats, setRegWhats] = useState('');
@@ -68,14 +78,20 @@ export default function App() {
   const [savingReg, setSavingReg] = useState(false);
   const [regSuccess, setRegSuccess] = useState(false);
 
-  const searchParams = new URLSearchParams(window.location.search);
-  const storeSlug = searchParams.get('loja') || 'loja-modelo';
-  const isRegisterParam = searchParams.get('cadastro') === 'true';
+  // PAINEL MASTER DO GESTOR (?admin=true)
+  const [adminAuth, setAdminAuth] = useState(false);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [allStores, setAllStores] = useState<StoreData[]>([]);
+  const [loadingStores, setLoadingStores] = useState(false);
 
   useEffect(() => {
     if (isRegisterParam) setShowRegister(true);
-    loadStoreData();
-  }, [storeSlug]);
+    if (!isAdminParam) {
+      loadStoreData();
+    } else {
+      setLoading(false);
+    }
+  }, [storeSlug, isAdminParam, isRegisterParam]);
 
   const loadStoreData = async () => {
     setLoading(true);
@@ -126,6 +142,67 @@ export default function App() {
       console.error(e);
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Carrega todas as lojas para a gestão master
+  const loadAllStores = async () => {
+    setLoadingStores(true);
+    try {
+      const { data, error } = await supabase
+        .from('stores')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (data) setAllStores(data);
+    } catch (e: any) {
+      alert('Erro ao carregar lojas: ' + e.message);
+    } finally {
+      setLoadingStores(false);
+    }
+  };
+
+  const handleAdminLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (passwordInput === MASTER_PASSWORD) {
+      setAdminAuth(true);
+      loadAllStores();
+    } else {
+      alert('Senha incorreta!');
+      setPasswordInput('');
+    }
+  };
+
+  const handleUpdateStoreStatus = async (storeId: string, newStatus: string) => {
+    try {
+      const { error } = await supabase
+        .from('stores')
+        .update({ status: newStatus })
+        .eq('id', storeId);
+
+      if (error) throw error;
+      setAllStores(prev => prev.map(s => s.id === storeId ? { ...s, status: newStatus } : s));
+    } catch (e: any) {
+      alert('Erro ao atualizar status: ' + e.message);
+    }
+  };
+
+  const handleRenewPlan = async (storeId: string) => {
+    try {
+      const nextDate = new Date();
+      nextDate.setDate(nextDate.getDate() + 30);
+      const isoDate = nextDate.toISOString().split('T')[0];
+
+      const { error } = await supabase
+        .from('stores')
+        .update({ plano_vencimento: isoDate, status: 'ativa' })
+        .eq('id', storeId);
+
+      if (error) throw error;
+      setAllStores(prev => prev.map(s => s.id === storeId ? { ...s, plano_vencimento: isoDate, status: 'ativa' } : s));
+      alert('Mensalidade renovada por mais 30 dias!');
+    } catch (e: any) {
+      alert('Erro ao renovar: ' + e.message);
     }
   };
 
@@ -245,7 +322,6 @@ export default function App() {
       });
 
       if (error) throw error;
-
       setRegSuccess(true);
     } catch (err: any) {
       alert('Erro ao cadastrar: ' + err.message);
@@ -254,14 +330,160 @@ export default function App() {
     }
   };
 
-  const activeProducts = products.filter(p => p.is_active !== false);
-  const filtered = activeProducts.filter(p => {
-    const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase());
-    const matchesFilter = filterMode === 'todos' ? true : p.stock_quantity > 0;
-    return matchesSearch && matchesFilter;
-  });
+  // ==========================================
+  // TELA DO PAINEL MASTER (?admin=true)
+  // ==========================================
+  if (isAdminParam) {
+    if (!adminAuth) {
+      return (
+        <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-sm text-center">
+            <div className="w-12 h-12 bg-slate-900 text-white rounded-2xl flex items-center justify-center mx-auto">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-base font-black text-slate-900">Acesso Master Hub</h2>
+              <p className="text-xs text-slate-400 mt-0.5">Digite a senha para gerenciar os revendedores</p>
+            </div>
+            <form onSubmit={handleAdminLogin} className="space-y-3">
+              <input
+                type="password"
+                placeholder="Senha Master"
+                autoFocus
+                value={passwordInput}
+                onChange={e => setPasswordInput(e.target.value)}
+                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-center text-sm font-bold tracking-widest outline-none focus:border-slate-900"
+              />
+              <button
+                type="submit"
+                className="w-full py-3 bg-slate-900 text-white font-bold rounded-xl text-xs hover:bg-slate-800 transition"
+              >
+                Entrar no Painel
+              </button>
+            </form>
+          </div>
+        </div>
+      );
+    }
 
-  // Se a loja estiver pendente ou bloqueada
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans pb-20">
+        <header className="bg-white border-b border-slate-200 sticky top-0 z-20 px-4 py-3.5">
+          <div className="max-w-2xl mx-auto flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="p-2 bg-slate-900 text-white rounded-xl font-black text-xs">RH</span>
+              <div>
+                <h1 className="text-sm font-black text-slate-900">Gestão de Revendedores</h1>
+                <p className="text-[10px] text-slate-400 font-semibold">Revenda Hub Central</p>
+              </div>
+            </div>
+            <a
+              href="/"
+              className="text-xs font-bold text-slate-500 hover:text-slate-900 px-3 py-1.5 bg-slate-100 rounded-xl"
+            >
+              Voltar à Vitrine
+            </a>
+          </div>
+        </header>
+
+        <main className="max-w-2xl mx-auto px-4 mt-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-black uppercase tracking-wider text-slate-400">
+              Lojas Cadastradas ({allStores.length})
+            </h2>
+            <button
+              onClick={loadAllStores}
+              className="text-xs font-bold text-blue-600 hover:underline"
+            >
+              Atualizar lista
+            </button>
+          </div>
+
+          {loadingStores ? (
+            <p className="text-center py-10 text-xs text-slate-400 font-medium">Carregando...</p>
+          ) : (
+            <div className="space-y-3">
+              {allStores.map(s => {
+                const isPending = s.status === 'pendente';
+                const isBlocked = s.status === 'bloqueada';
+                const isActive = s.status === 'ativa';
+
+                return (
+                  <div key={s.id} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-2xs">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-extrabold text-sm text-slate-900">{s.name}</h3>
+                          <span
+                            className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md ${
+                              isPending
+                                ? 'bg-amber-100 text-amber-700'
+                                : isActive
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-red-100 text-red-700'
+                            }`}
+                          >
+                            {s.status || 'ativa'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-400 font-medium mt-0.5">
+                          Link: <a href={`/?loja=${s.slug}`} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline font-bold">/?loja={s.slug}</a>
+                        </p>
+                        <p className="text-xs text-slate-500 font-medium">WhatsApp: {s.whatsapp}</p>
+                        {s.plano_vencimento && (
+                          <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-1 font-semibold">
+                            <Calendar className="w-3 h-3 inline" /> Vencimento: {s.plano_vencimento}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col gap-1.5 shrink-0">
+                        {isPending && (
+                          <button
+                            onClick={() => handleUpdateStoreStatus(s.id, 'ativa')}
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center gap-1 shadow-2xs transition"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Aprovar Loja
+                          </button>
+                        )}
+
+                        {isActive && (
+                          <button
+                            onClick={() => handleUpdateStoreStatus(s.id, 'bloqueada')}
+                            className="px-3 py-1.5 bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-600 font-bold text-xs rounded-xl flex items-center gap-1 transition"
+                          >
+                            <Ban className="w-3.5 h-3.5" /> Bloquear
+                          </button>
+                        )}
+
+                        {isBlocked && (
+                          <button
+                            onClick={() => handleUpdateStoreStatus(s.id, 'ativa')}
+                            className="px-3 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold text-xs rounded-xl flex items-center gap-1 transition"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Reativar
+                          </button>
+                        )}
+
+                        <button
+                          onClick={() => handleRenewPlan(s.id)}
+                          className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] rounded-xl transition"
+                        >
+                          +30 Dias
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </main>
+      </div>
+    );
+  }
+
+  // Se a loja acessada pelo cliente final estiver pendente
   if (!loading && store.status === 'pendente') {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
@@ -277,6 +499,13 @@ export default function App() {
       </div>
     );
   }
+
+  const activeProducts = products.filter(p => p.is_active !== false);
+  const filtered = activeProducts.filter(p => {
+    const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase());
+    const matchesFilter = filterMode === 'todos' ? true : p.stock_quantity > 0;
+    return matchesSearch && matchesFilter;
+  });
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans antialiased pb-32">
@@ -566,7 +795,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal Admin Revendedor */}
+      {/* Modal Admin Revendedor (Própria Loja) */}
       {showAdmin && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
           <div className="bg-white w-full max-w-md rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
