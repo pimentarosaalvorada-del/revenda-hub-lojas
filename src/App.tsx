@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from './supabase';
 import { 
   ShoppingBag, Search, Plus, Minus, Trash2, 
   MessageCircle, Settings, X, Check, ArrowRight, ShieldCheck, Sparkles, Image as ImageIcon,
-  UserPlus, Store, AlertCircle, Lock, Calendar, CheckCircle2, Ban
+  UserPlus, Store, AlertCircle, Lock, Calendar, CheckCircle2, Ban, Filter, Tag
 } from 'lucide-react';
 
 const MASTER_PASSWORD = 'hub123';
@@ -28,6 +28,8 @@ interface ProductItem {
   image_url?: string;
   custom_price?: number;
   is_active?: boolean;
+  category?: string;
+  size?: string;
 }
 
 interface CartItem {
@@ -53,6 +55,11 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'todos' | 'disponiveis'>('todos');
+  
+  // Filtros dinâmicos
+  const [selectedCategory, setSelectedCategory] = useState<string>('todos');
+  const [selectedSize, setSelectedSize] = useState<string>('todos');
+
   const [showCart, setShowCart] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
   const [showRegister, setShowRegister] = useState(false);
@@ -331,7 +338,41 @@ export default function App() {
     }
   };
 
-  // 1. TELA HOME (Quando acessa https://hublojas.vercel.app/)
+  // Extrai lista única de Categorias e Tamanhos
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>();
+    products.forEach(p => {
+      if (p.category?.trim()) set.add(p.category.trim());
+    });
+    return Array.from(set).sort();
+  }, [products]);
+
+  const availableSizes = useMemo(() => {
+    const set = new Set<string>();
+    products.forEach(p => {
+      if (p.size?.trim()) {
+        p.size.split(',').forEach(s => {
+          const clean = s.trim();
+          if (clean) set.add(clean);
+        });
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }, [products]);
+
+  // Filtro completo
+  const activeProducts = products.filter(p => p.is_active !== false);
+  const filtered = activeProducts.filter(p => {
+    const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase());
+    const matchesStock = filterMode === 'todos' ? true : p.stock_quantity > 0;
+    const matchesCategory = selectedCategory === 'todos' || (p.category?.trim().toLowerCase() === selectedCategory.toLowerCase());
+    const matchesSize = selectedSize === 'todos' || (
+      p.size ? p.size.split(',').map(s => s.trim().toLowerCase()).includes(selectedSize.toLowerCase()) : false
+    );
+    return matchesSearch && matchesStock && matchesCategory && matchesSize;
+  });
+
+  // TELA HOME
   if (isHome) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex flex-col justify-between p-6">
@@ -381,7 +422,7 @@ export default function App() {
     );
   }
 
-  // 2. TELA ADMIN MASTER (/admin)
+  // TELA ADMIN MASTER
   if (isAdminParam) {
     if (!adminAuth) {
       return (
@@ -526,7 +567,7 @@ export default function App() {
     );
   }
 
-  // 3. LOJA NÃO ENCONTRADA
+  // LOJA NÃO ENCONTRADA
   if (!loading && storeNotFound) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
@@ -549,7 +590,7 @@ export default function App() {
     );
   }
 
-  // 4. LOJA PENDENTE
+  // LOJA PENDENTE
   if (!loading && store?.status === 'pendente') {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
@@ -574,14 +615,7 @@ export default function App() {
     );
   }
 
-  const activeProducts = products.filter(p => p.is_active !== false);
-  const filtered = activeProducts.filter(p => {
-    const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase());
-    const matchesFilter = filterMode === 'todos' ? true : p.stock_quantity > 0;
-    return matchesSearch && matchesFilter;
-  });
-
-  // 5. VITRINE OFICIAL DA LOJA (EX: /elitesneaker)
+  // VITRINE OFICIAL DA LOJA
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans antialiased pb-32">
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-xs">
@@ -633,6 +667,7 @@ export default function App() {
         </div>
       </header>
 
+      {/* Banner da Loja */}
       <div className="max-w-xl mx-auto px-4 mt-3.5">
         <div 
           style={{ 
@@ -654,6 +689,7 @@ export default function App() {
         </div>
       </div>
 
+      {/* Busca e Filtros */}
       <div className="max-w-xl mx-auto px-4 mt-3.5 space-y-2.5">
         <div className="relative">
           <Search className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
@@ -666,6 +702,7 @@ export default function App() {
           />
         </div>
 
+        {/* Filtro: Status de Estoque */}
         <div className="flex gap-2 text-xs font-bold">
           <button
             onClick={() => setFilterMode('todos')}
@@ -688,13 +725,82 @@ export default function App() {
             Apenas em Estoque
           </button>
         </div>
+
+        {/* Filtro: Categorias (Aparece se houver categorias cadastradas) */}
+        {availableCategories.length > 0 && (
+          <div className="space-y-1">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block px-1">
+              Categorias
+            </span>
+            <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              <button
+                onClick={() => setSelectedCategory('todos')}
+                className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
+                  selectedCategory === 'todos'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200'
+                }`}
+              >
+                Todas
+              </button>
+              {availableCategories.map(cat => (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
+                    selectedCategory.toLowerCase() === cat.toLowerCase()
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Filtro: Tamanhos (Aparece se houver tamanhos cadastrados) */}
+        {availableSizes.length > 0 && (
+          <div className="space-y-1">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block px-1">
+              Tamanhos
+            </span>
+            <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              <button
+                onClick={() => setSelectedSize('todos')}
+                className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
+                  selectedSize === 'todos'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200'
+                }`}
+              >
+                Todos
+              </button>
+              {availableSizes.map(sz => (
+                <button
+                  key={sz}
+                  onClick={() => setSelectedSize(sz)}
+                  className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border min-w-[32px] text-center ${
+                    selectedSize.toLowerCase() === sz.toLowerCase()
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {sz}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
+      {/* Grid de Produtos */}
       <main className="max-w-xl mx-auto px-4 mt-4">
         {filtered.length === 0 ? (
           <div className="text-center py-14 bg-white border border-slate-200 rounded-3xl p-6 space-y-2">
             <ShoppingBag className="w-8 h-8 text-slate-300 mx-auto" />
-            <p className="text-xs font-bold text-slate-700">Nenhum produto disponível no momento</p>
+            <p className="text-xs font-bold text-slate-700">Nenhum produto encontrado com esses filtros</p>
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-3">
@@ -730,9 +836,16 @@ export default function App() {
                   </div>
 
                   <div className="p-3 flex flex-col justify-between flex-1">
-                    <h3 className="font-extrabold text-xs text-slate-900 line-clamp-2 leading-snug">
-                      {p.name}
-                    </h3>
+                    <div>
+                      <h3 className="font-extrabold text-xs text-slate-900 line-clamp-2 leading-snug">
+                        {p.name}
+                      </h3>
+                      {p.size && (
+                        <span className="inline-block text-[10px] font-bold text-slate-400 mt-1">
+                          Tam: {p.size}
+                        </span>
+                      )}
+                    </div>
 
                     <div className="mt-3 pt-2 border-t border-slate-100 flex items-end justify-between">
                       <div>
@@ -764,6 +877,7 @@ export default function App() {
         )}
       </main>
 
+      {/* Botão Flutuante de Carrinho */}
       {cart.length > 0 && !showCart && (
         <div className="fixed bottom-4 left-4 right-4 z-20 max-w-xl mx-auto">
           <button
@@ -784,6 +898,7 @@ export default function App() {
         </div>
       )}
 
+      {/* Modal Carrinho */}
       {showCart && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs">
           <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
@@ -811,7 +926,7 @@ export default function App() {
                       </button>
                       <span className="px-2 font-black text-xs">{item.quantity}</span>
                       <button onClick={() => updateCartQtd(item.product.id, 1)} className="p-1 hover:bg-slate-200">
-                        <Plus className="w-3.5 h-3.5" />
+                        <Plus className="w-3 h-3" />
                       </button>
                     </div>
                     <span className="font-black min-w-[50px] text-right text-slate-900">
@@ -855,6 +970,7 @@ export default function App() {
         </div>
       )}
 
+      {/* Modal Admin Revendedor */}
       {showAdmin && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
           <div className="bg-white w-full max-w-md rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
@@ -885,7 +1001,11 @@ export default function App() {
                       />
                       <div>
                         <p className="font-extrabold text-slate-900 leading-tight">{p.name}</p>
-                        <p className="text-[10px] text-slate-400">Custo Hub: R$ {Number(p.price).toFixed(2)} | Estoque: {p.stock_quantity}</p>
+                        <p className="text-[10px] text-slate-400">
+                          Custo Hub: R$ {Number(p.price).toFixed(2)} | Estoque: {p.stock_quantity}
+                          {p.category && ` | ${p.category}`}
+                          {p.size && ` | Tam: ${p.size}`}
+                        </p>
                       </div>
                     </div>
 
