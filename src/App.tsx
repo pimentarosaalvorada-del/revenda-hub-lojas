@@ -3,10 +3,9 @@ import { supabase } from './supabase';
 import { 
   ShoppingBag, Search, Plus, Minus, Trash2, 
   MessageCircle, Settings, X, Check, ArrowRight, ShieldCheck, Sparkles, Image as ImageIcon,
-  UserPlus, Store, AlertCircle, Lock, ShieldAlert, Calendar, CheckCircle2, Ban
+  UserPlus, Store, AlertCircle, Lock, Calendar, CheckCircle2, Ban
 } from 'lucide-react';
 
-// Senha Master para você acessar de qualquer celular/navegador
 const MASTER_PASSWORD = 'hub123';
 
 interface StoreData {
@@ -39,11 +38,15 @@ interface CartItem {
 
 export default function App() {
   const searchParams = new URLSearchParams(window.location.search);
-  const isAdminParam = searchParams.get('admin') === 'true';
-  const isRegisterParam = searchParams.get('cadastro') === 'true';
-  const storeSlug = searchParams.get('loja') || 'loja-modelo';
+  const pathname = window.location.pathname.replace(/^\/+|\/+$/g, '');
 
-  // Estados da Loja Vitrine
+  const isAdminParam = pathname === 'admin' || searchParams.get('admin') === 'true';
+  const isRegisterParam = pathname === 'cadastro' || searchParams.get('cadastro') === 'true';
+
+  const storeSlug = pathname && pathname !== 'admin' && pathname !== 'cadastro'
+    ? pathname
+    : (searchParams.get('loja') || 'loja-modelo');
+
   const [store, setStore] = useState<StoreData>({
     id: 'loja-modelo',
     name: 'Loja Modelo Hub',
@@ -62,15 +65,12 @@ export default function App() {
   const [showRegister, setShowRegister] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // Cliente
   const [customerName, setCustomerName] = useState('');
 
-  // Painel Admin Revendedor (Própria Loja)
   const [editPriceList, setEditPriceList] = useState<{ [productId: string]: number }>({});
   const [editActiveList, setEditActiveList] = useState<{ [productId: string]: boolean }>({});
   const [savingAdmin, setSavingAdmin] = useState(false);
 
-  // Cadastro de Novo Revendedor
   const [regName, setRegName] = useState('');
   const [regSlug, setRegSlug] = useState('');
   const [regWhats, setRegWhats] = useState('');
@@ -78,7 +78,6 @@ export default function App() {
   const [savingReg, setSavingReg] = useState(false);
   const [regSuccess, setRegSuccess] = useState(false);
 
-  // PAINEL MASTER DO GESTOR (?admin=true)
   const [adminAuth, setAdminAuth] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [allStores, setAllStores] = useState<StoreData[]>([]);
@@ -145,7 +144,6 @@ export default function App() {
     }
   };
 
-  // Carrega todas as lojas para a gestão master
   const loadAllStores = async () => {
     setLoadingStores(true);
     try {
@@ -330,9 +328,6 @@ export default function App() {
     }
   };
 
-  // ==========================================
-  // TELA DO PAINEL MASTER (?admin=true)
-  // ==========================================
   if (isAdminParam) {
     if (!adminAuth) {
       return (
@@ -427,7 +422,7 @@ export default function App() {
                           </span>
                         </div>
                         <p className="text-xs text-slate-400 font-medium mt-0.5">
-                          Link: <a href={`/?loja=${s.slug}`} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline font-bold">/?loja={s.slug}</a>
+                          Link: <a href={`/${s.slug}`} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline font-bold">/{s.slug}</a>
                         </p>
                         <p className="text-xs text-slate-500 font-medium">WhatsApp: {s.whatsapp}</p>
                         {s.plano_vencimento && (
@@ -483,7 +478,6 @@ export default function App() {
     );
   }
 
-  // Se a loja acessada pelo cliente final estiver pendente
   if (!loading && store.status === 'pendente') {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
@@ -509,7 +503,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans antialiased pb-32">
-      {/* Topo / Header */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-xs">
         <div className="max-w-xl mx-auto px-4 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -559,7 +552,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Hero Card */}
       <div className="max-w-xl mx-auto px-4 mt-3.5">
         <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 text-white p-5 rounded-3xl shadow-sm relative overflow-hidden">
           <div className="relative z-10 space-y-1.5">
@@ -576,7 +568,6 @@ export default function App() {
         </div>
       </div>
 
-      {/* Busca e Filtros */}
       <div className="max-w-xl mx-auto px-4 mt-3.5 space-y-2.5">
         <div className="relative">
           <Search className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
@@ -613,7 +604,6 @@ export default function App() {
         </div>
       </div>
 
-      {/* Grid de Produtos */}
       <main className="max-w-xl mx-auto px-4 mt-4">
         {loading ? (
           <div className="text-center py-16 text-slate-400 text-xs font-semibold animate-pulse">
@@ -692,17 +682,15 @@ export default function App() {
         )}
       </main>
 
-      {/* Rodapé com link para se tornar Revendedor */}
       <footer className="max-w-xl mx-auto px-4 mt-12 text-center">
-        <button
-          onClick={() => { setRegSuccess(false); setShowRegister(true); }}
+        <a
+          href="/cadastro"
           className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-slate-800 transition py-2 px-3 rounded-xl hover:bg-slate-100"
         >
           <Store className="w-3.5 h-3.5" /> Quero criar minha loja no Revenda Hub
-        </button>
+        </a>
       </footer>
 
-      {/* Botão Flutuante de Carrinho */}
       {cart.length > 0 && !showCart && (
         <div className="fixed bottom-4 left-4 right-4 z-20 max-w-xl mx-auto">
           <button
@@ -723,7 +711,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Drawer do Carrinho */}
       {showCart && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs">
           <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
@@ -747,11 +734,11 @@ export default function App() {
                   <div className="flex items-center gap-2">
                     <div className="flex items-center border border-slate-200 rounded-lg bg-slate-50">
                       <button onClick={() => updateCartQtd(item.product.id, -1)} className="p-1 hover:bg-slate-200">
-                        <Minus className="w-3 h-3" />
+                        <Minus className="w-3.5 h-3.5" />
                       </button>
                       <span className="px-2 font-black text-xs">{item.quantity}</span>
                       <button onClick={() => updateCartQtd(item.product.id, 1)} className="p-1 hover:bg-slate-200">
-                        <Plus className="w-3 h-3" />
+                        <Plus className="w-3.5 h-3.5" />
                       </button>
                     </div>
                     <span className="font-black min-w-[50px] text-right text-slate-900">
@@ -795,7 +782,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal Admin Revendedor (Própria Loja) */}
       {showAdmin && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
           <div className="bg-white w-full max-w-md rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
@@ -860,7 +846,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal de Cadastro de Novo Revendedor */}
       {showRegister && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
           <div className="bg-white w-full max-w-md rounded-3xl p-6 max-h-[90vh] overflow-y-auto space-y-4">
@@ -915,9 +900,9 @@ export default function App() {
                 </div>
 
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Link Desejado (slug) *</label>
+                  <label className="font-bold text-slate-700 block mb-1">Link Desejado *</label>
                   <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2.5">
-                    <span className="text-slate-400 text-[10px] font-bold">.../?loja=</span>
+                    <span className="text-slate-400 text-[10px] font-bold">.../</span>
                     <input
                       type="text"
                       required
