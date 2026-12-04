@@ -3,10 +3,39 @@ import { supabase } from './supabase';
 import { 
   ShoppingBag, Search, Plus, Minus, Trash2, 
   MessageCircle, Settings, X, Check, ArrowRight, ShieldCheck, Sparkles, Image as ImageIcon,
-  UserPlus, Store, AlertCircle, Lock, Calendar, CheckCircle2, Ban, Download
+  UserPlus, Store, AlertCircle, Lock, Calendar, CheckCircle2, Ban, Download, ArrowLeft, Layers
 } from 'lucide-react';
 
 const MASTER_PASSWORD = 'hub123';
+
+interface ProductVariant {
+  id?: string;
+  size: string;
+  color?: string;
+  stock_quantity: number;
+}
+
+interface ProductItem {
+  id: string;
+  name: string;
+  price: number;
+  stock_quantity: number;
+  image_url?: string;
+  custom_price?: number;
+  is_active?: boolean;
+  category?: string;
+  colors?: string;
+  size?: string;
+  variants?: ProductVariant[];
+}
+
+interface CartItem {
+  product: ProductItem;
+  quantity: number;
+  unitPrice: number;
+  selectedSize: string;
+  selectedColor: string;
+}
 
 interface StoreData {
   id: string;
@@ -20,78 +49,62 @@ interface StoreData {
   created_at?: string;
 }
 
-interface ProductItem {
-  id: string;
-  name: string;
-  price: number;
-  stock_quantity: number;
-  image_url?: string;
-  custom_price?: number;
-  is_active?: boolean;
-  category?: string;
-  size?: string;
-}
-
-interface CartItem {
-  product: ProductItem;
-  quantity: number;
-  unitPrice: number;
-}
-
 export default function App() {
   const searchParams = new URLSearchParams(window.location.search);
-  const pathname = window.location.pathname.replace(/^\/+|\/+$/g, '');
+  const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '');
+  const pathParts = rawPath ? rawPath.split('/') : [];
 
-  const isHome = pathname === '' && !searchParams.get('loja');
-  const isAdminParam = pathname === 'admin' || searchParams.get('admin') === 'true';
-  const isRegisterParam = pathname === 'cadastro' || searchParams.get('cadastro') === 'true';
+  // Roteamento
+  const isMasterAdmin = rawPath === 'admin' || searchParams.get('admin') === 'true';
+  const isRegister = rawPath === 'cadastro' || searchParams.get('cadastro') === 'true';
+  const isStoreAdminRoute = pathParts.length > 1 && pathParts[1] === 'admin';
+  const isHome = pathParts.length === 0 && !searchParams.get('loja');
 
-  const storeSlug = !isHome && !isAdminParam && !isRegisterParam
-    ? pathname || searchParams.get('loja') || ''
+  const storeSlug = !isHome && !isMasterAdmin && !isRegister
+    ? pathParts[0] || searchParams.get('loja') || ''
     : '';
 
+  // Estados principais
   const [store, setStore] = useState<StoreData | null>(null);
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'todos' | 'disponiveis'>('todos');
-  
-  // Filtros
   const [selectedCategory, setSelectedCategory] = useState<string>('todos');
   const [selectedSize, setSelectedSize] = useState<string>('todos');
-
+  
   const [showCart, setShowCart] = useState(false);
-  const [showAdmin, setShowAdmin] = useState(false);
-  const [showRegister, setShowRegister] = useState(false);
-  const [loading, setLoading] = useState(!isHome && !isAdminParam);
+  const [loading, setLoading] = useState(!isHome && !isMasterAdmin);
   const [storeNotFound, setStoreNotFound] = useState(false);
-
   const [customerName, setCustomerName] = useState('');
 
+  // Modal de Detalhes / Escolha de Variação (Cliente)
+  const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
+  const [chosenSize, setChosenSize] = useState<string>('');
+  const [chosenColor, setChosenColor] = useState<string>('');
+  const [chosenQuantity, setChosenQuantity] = useState(1);
+
+  // Painel Administrativo da Loja (Revendedor)
+  const [isStoreAdminView, setIsStoreAdminView] = useState(isStoreAdminRoute);
+  const [storeAdminAuth, setStoreAdminAuth] = useState(false);
+  const [storePassInput, setStorePassInput] = useState('');
   const [editPriceList, setEditPriceList] = useState<{ [productId: string]: number }>({});
   const [editActiveList, setEditActiveList] = useState<{ [productId: string]: boolean }>({});
-  const [savingAdmin, setSavingAdmin] = useState(false);
+  const [savingStoreAdmin, setSavingStoreAdmin] = useState(false);
 
-  const [regName, setRegName] = useState('');
-  const [regSlug, setRegSlug] = useState('');
-  const [regWhats, setRegWhats] = useState('');
-  const [regColor, setRegColor] = useState('#0b1329');
-  const [savingReg, setSavingReg] = useState(false);
-  const [regSuccess, setRegSuccess] = useState(false);
-
+  // Painel Master do Hub
   const [adminAuth, setAdminAuth] = useState(false);
-  const [passwordInput, setPasswordInput] = useState('');
+  const [masterPassInput, setMasterPassInput] = useState('');
   const [allStores, setAllStores] = useState<StoreData[]>([]);
   const [loadingStores, setLoadingStores] = useState(false);
 
   useEffect(() => {
-    if (isRegisterParam) setShowRegister(true);
-    if (!isHome && !isAdminParam && storeSlug) {
+    if (!isHome && !isMasterAdmin && !isRegister && storeSlug) {
       loadStoreData();
     } else {
       setLoading(false);
     }
-  }, [storeSlug, isHome, isAdminParam, isRegisterParam]);
+  }, [storeSlug, isHome, isMasterAdmin, isRegister]);
 
   const loadStoreData = async () => {
     setLoading(true);
@@ -108,25 +121,33 @@ export default function App() {
         setLoading(false);
         return;
       }
-
       setStore(storeData);
 
+      // Produtos
       const { data: baseProducts } = await supabase
         .from('products')
         .select('*')
         .order('name');
 
-      let customMap = new Map();
-      if (storeData?.id) {
-        const { data: customData } = await supabase
-          .from('store_products')
-          .select('*')
-          .eq('store_id', storeData.id);
+      // Variantes de estoque
+      const { data: variantsData } = await supabase
+        .from('product_variants')
+        .select('*');
 
-        if (customData) {
-          customMap = new Map(customData.map(cp => [cp.product_id, cp]));
-        }
-      }
+      const varMap = new Map<string, ProductVariant[]>();
+      (variantsData || []).forEach((v: any) => {
+        const arr = varMap.get(v.product_id) || [];
+        arr.push(v);
+        varMap.set(v.product_id, arr);
+      });
+
+      // Preços customizados da loja
+      const { data: customData } = await supabase
+        .from('store_products')
+        .select('*')
+        .eq('store_id', storeData.id);
+
+      const customMap = new Map((customData || []).map(cp => [cp.product_id, cp]));
 
       const initialPrices: { [key: string]: number } = {};
       const initialActives: { [key: string]: boolean } = {};
@@ -139,7 +160,12 @@ export default function App() {
         initialPrices[p.id] = finalPrice;
         initialActives[p.id] = active;
 
-        return { ...p, custom_price: finalPrice, is_active: active };
+        return { 
+          ...p, 
+          custom_price: finalPrice, 
+          is_active: active,
+          variants: varMap.get(p.id) || []
+        };
       });
 
       setProducts(list);
@@ -153,66 +179,104 @@ export default function App() {
     }
   };
 
-  const loadAllStores = async () => {
-    setLoadingStores(true);
-    try {
-      const { data } = await supabase
-        .from('stores')
-        .select('*')
-        .order('created_at', { ascending: false });
+  const getPrice = (p: ProductItem) => p.custom_price ?? Number(p.price);
 
-      if (data) setAllStores(data);
-    } catch (e: any) {
-      alert('Erro ao carregar lojas: ' + e.message);
-    } finally {
-      setLoadingStores(false);
-    }
-  };
+  // Abertura do Modal de Seleção de Variações
+  const handleOpenProductSelection = (product: ProductItem) => {
+    setSelectedProduct(product);
+    setChosenQuantity(1);
 
-  const handleAdminLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (passwordInput === MASTER_PASSWORD) {
-      setAdminAuth(true);
-      loadAllStores();
+    // Se tiver variantes com estoque, pré-seleciona a primeira com estoque
+    if (product.variants && product.variants.length > 0) {
+      const firstAvailable = product.variants.find(v => v.stock_quantity > 0) || product.variants[0];
+      setChosenSize(firstAvailable.size);
+      setChosenColor(firstAvailable.color || product.colors || 'Padrão');
     } else {
-      alert('Senha incorreta!');
-      setPasswordInput('');
+      setChosenSize(product.size || 'Único');
+      setChosenColor(product.colors || 'Padrão');
     }
   };
 
-  const handleUpdateStoreStatus = async (storeId: string, newStatus: string) => {
-    try {
-      const { error } = await supabase
-        .from('stores')
-        .update({ status: newStatus })
-        .eq('id', storeId);
+  const handleConfirmAddToCart = () => {
+    if (!selectedProduct) return;
 
-      if (error) throw error;
-      setAllStores(prev => prev.map(s => s.id === storeId ? { ...s, status: newStatus } : s));
-    } catch (e: any) {
-      alert('Erro ao atualizar status: ' + e.message);
+    if (!chosenSize) {
+      alert('Por favor, selecione um tamanho.');
+      return;
     }
+
+    setCart(prev => {
+      const existingIndex = prev.findIndex(
+        i => i.product.id === selectedProduct.id && i.selectedSize === chosenSize && i.selectedColor === chosenColor
+      );
+
+      if (existingIndex > -1) {
+        return prev.map((item, idx) =>
+          idx === existingIndex
+            ? { ...item, quantity: item.quantity + chosenQuantity }
+            : item
+        );
+      }
+
+      return [
+        ...prev,
+        {
+          product: selectedProduct,
+          quantity: chosenQuantity,
+          unitPrice: getPrice(selectedProduct),
+          selectedSize: chosenSize,
+          selectedColor: chosenColor,
+        },
+      ];
+    });
+
+    setSelectedProduct(null);
+    setShowCart(true);
   };
 
-  const handleRenewPlan = async (storeId: string) => {
-    try {
-      const nextDate = new Date();
-      nextDate.setDate(nextDate.getDate() + 30);
-      const isoDate = nextDate.toISOString().split('T')[0];
-
-      const { error } = await supabase
-        .from('stores')
-        .update({ plano_vencimento: isoDate, status: 'ativa' })
-        .eq('id', storeId);
-
-      if (error) throw error;
-      setAllStores(prev => prev.map(s => s.id === storeId ? { ...s, plano_vencimento: isoDate, status: 'ativa' } : s));
-      alert('Mensalidade renovada por mais 30 dias!');
-    } catch (e: any) {
-      alert('Erro ao renovar: ' + e.message);
-    }
+  const updateCartQtd = (index: number, delta: number) => {
+    setCart(prev =>
+      prev
+        .map((item, idx) => {
+          if (idx === index) {
+            const next = item.quantity + delta;
+            return next > 0 ? { ...item, quantity: next } : null;
+          }
+          return item;
+        })
+        .filter(Boolean) as CartItem[]
+    );
   };
 
+  const itemsTotal = cart.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
+
+  const handleSendWhatsApp = () => {
+    if (!store || cart.length === 0) return;
+
+    let msg = `🛍️ *NOVO PEDIDO - ${store.name.toUpperCase()}*\n`;
+    msg += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
+    msg += `*ITENS ESCOLHIDOS:*\n`;
+    cart.forEach(i => {
+      msg += `▫️ *${i.quantity}x ${i.product.name}*\n`;
+      msg += `   ▪️ Tamanho: *${i.selectedSize}*\n`;
+      if (i.selectedColor && i.selectedColor !== 'Padrão') {
+        msg += `   ▪️ Cor: *${i.selectedColor}*\n`;
+      }
+      msg += `   ▪️ Valor: R$ ${i.unitPrice.toFixed(2)} un → *R$ ${(i.unitPrice * i.quantity).toFixed(2)}*\n\n`;
+    });
+
+    msg += `━━━━━━━━━━━━━━━━━━━━━\n`;
+    msg += `*TOTAL:* *R$ ${itemsTotal.toFixed(2)}*\n`;
+    msg += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+    msg += `👤 *Cliente:* ${customerName.trim() || 'Não informado'}\n\n`;
+    msg += `Olá! Montei meu pedido no catálogo. Como combinamos o pagamento e a entrega?`;
+
+    const cleanWhats = store.whatsapp.replace(/\D/g, '');
+    window.open(`https://wa.me/55${cleanWhats}?text=${encodeURIComponent(msg)}`, '_blank');
+  };
+
+  // Download da Foto do Produto
   const handleDownloadImage = async (imageUrl: string, productName: string) => {
     try {
       const response = await fetch(imageUrl);
@@ -230,131 +294,34 @@ export default function App() {
     }
   };
 
-  const getPrice = (p: ProductItem) => p.custom_price ?? Number(p.price);
-
-  const addToCart = (product: ProductItem) => {
-    if (product.stock_quantity <= 0) return;
-
-    setCart(prev => {
-      const existing = prev.find(i => i.product.id === product.id);
-      if (existing) {
-        if (existing.quantity >= product.stock_quantity) {
-          alert('Quantidade máxima disponível em estoque atingida!');
-          return prev;
-        }
-        return prev.map(i =>
-          i.product.id === product.id ? { ...i, quantity: i.quantity + 1 } : i
-        );
-      }
-      return [...prev, { product, quantity: 1, unitPrice: getPrice(product) }];
-    });
-  };
-
-  const updateCartQtd = (productId: string, delta: number) => {
-    setCart(prev =>
-      prev
-        .map(i => {
-          if (i.product.id === productId) {
-            const next = i.quantity + delta;
-            if (next > i.product.stock_quantity) return i;
-            return next > 0 ? { ...i, quantity: next } : null;
-          }
-          return i;
-        })
-        .filter(Boolean) as CartItem[]
-    );
-  };
-
-  const itemsTotal = cart.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
-
-  const handleSendWhatsApp = () => {
-    if (!store || cart.length === 0) return;
-
-    let msg = `🛍️ *NOVO PEDIDO - ${store.name.toUpperCase()}*\n`;
-    msg += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
-    msg += `*ITENS DO PEDIDO:*\n`;
-    cart.forEach(i => {
-      msg += `▫️ ${i.quantity}x ${i.product.name}\n   (R$ ${i.unitPrice.toFixed(2)} un) → *R$ ${(i.unitPrice * i.quantity).toFixed(2)}*\n`;
-    });
-
-    msg += `\n━━━━━━━━━━━━━━━━━━━━━\n`;
-    msg += `*TOTAL DO PEDIDO:* *R$ ${itemsTotal.toFixed(2)}*\n`;
-    msg += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
-
-    msg += `👤 *Cliente:* ${customerName.trim() || 'Não informado'}\n\n`;
-    msg += `Olá! Gostaria de fechar esse pedido. Como combinamos a entrega/retirada?`;
-
-    const cleanWhats = store.whatsapp.replace(/\D/g, '');
-    window.open(`https://wa.me/55${cleanWhats}?text=${encodeURIComponent(msg)}`, '_blank');
-  };
-
-  const handleSaveAdmin = async () => {
+  // Salvar alterações de preços da loja
+  const handleSaveStoreAdmin = async () => {
     if (!store) return;
-    setSavingAdmin(true);
+    setSavingStoreAdmin(true);
     try {
-      for (const p of products) {
-        const price = editPriceList[p.id] ?? Number(p.price);
-        const active = editActiveList[p.id] ?? true;
+      const rows = products.map(p => ({
+        store_id: store.id,
+        product_id: p.id,
+        custom_price: editPriceList[p.id] ?? Number(p.price),
+        is_active: editActiveList[p.id] ?? true,
+      }));
 
-        await supabase.from('store_products').upsert({
-          store_id: store.id,
-          product_id: p.id,
-          custom_price: price,
-          is_active: active,
-        }, { onConflict: 'store_id,product_id' });
-      }
+      const { error } = await supabase
+        .from('store_products')
+        .upsert(rows, { onConflict: 'store_id,product_id' });
 
-      alert('Preços e produtos da loja atualizados com sucesso!');
-      setShowAdmin(false);
+      if (error) throw error;
+
+      alert('Preços e catálogo atualizados com sucesso!');
       loadStoreData();
     } catch (e: any) {
       alert('Erro ao salvar: ' + e.message);
     } finally {
-      setSavingAdmin(false);
+      setSavingStoreAdmin(false);
     }
   };
 
-  const handleRegisterStore = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!regName.trim() || !regSlug.trim() || !regWhats.trim()) {
-      alert('Preencha todos os campos obrigatórios!');
-      return;
-    }
-
-    const cleanSlug = regSlug.toLowerCase().trim().replace(/[^a-z0-9-]/g, '-');
-    const cleanWhats = regWhats.replace(/\D/g, '');
-
-    setSavingReg(true);
-    try {
-      const { data: existing } = await supabase
-        .from('stores')
-        .select('id')
-        .eq('slug', cleanSlug)
-        .maybeSingle();
-
-      if (existing) {
-        alert('Este link (slug) já está em uso. Escolha outro nome!');
-        setSavingReg(false);
-        return;
-      }
-
-      const { error } = await supabase.from('stores').insert({
-        name: regName.trim(),
-        slug: cleanSlug,
-        whatsapp: cleanWhats,
-        primary_color: regColor,
-        status: 'pendente',
-      });
-
-      if (error) throw error;
-      setRegSuccess(true);
-    } catch (err: any) {
-      alert('Erro ao cadastrar: ' + err.message);
-    } finally {
-      setSavingReg(false);
-    }
-  };
-
+  // Filtros
   const availableCategories = useMemo(() => {
     const set = new Set<string>();
     products.forEach(p => {
@@ -366,11 +333,10 @@ export default function App() {
   const availableSizes = useMemo(() => {
     const set = new Set<string>();
     products.forEach(p => {
-      if (p.size?.trim()) {
-        p.size.split(',').forEach(s => {
-          const clean = s.trim();
-          if (clean) set.add(clean);
-        });
+      if (p.variants && p.variants.length > 0) {
+        p.variants.forEach(v => { if (v.stock_quantity > 0) set.add(v.size.trim()); });
+      } else if (p.size?.trim()) {
+        p.size.split(',').forEach(s => set.add(s.trim()));
       }
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -382,64 +348,18 @@ export default function App() {
     const matchesStock = filterMode === 'todos' ? true : p.stock_quantity > 0;
     const matchesCategory = selectedCategory === 'todos' || (p.category?.trim().toLowerCase() === selectedCategory.toLowerCase());
     const matchesSize = selectedSize === 'todos' || (
-      p.size ? p.size.split(',').map(s => s.trim().toLowerCase()).includes(selectedSize.toLowerCase()) : false
+      p.variants && p.variants.length > 0
+        ? p.variants.some(v => v.size.trim().toLowerCase() === selectedSize.toLowerCase() && v.stock_quantity > 0)
+        : (p.size ? p.size.split(',').map(s => s.trim().toLowerCase()).includes(selectedSize.toLowerCase()) : false)
     );
     return matchesSearch && matchesStock && matchesCategory && matchesSize;
   });
 
-  // TELA HOME
-  if (isHome) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] flex flex-col justify-between p-6">
-        <header className="max-w-2xl mx-auto w-full flex items-center justify-between py-4">
-          <div className="flex items-center gap-2">
-            <span className="p-2.5 bg-slate-900 text-white rounded-2xl font-black text-sm">RH</span>
-            <span className="font-extrabold text-slate-900 text-base">Revenda Hub</span>
-          </div>
-          <a href="/admin" className="text-xs font-bold text-slate-500 hover:text-slate-900">
-            Acesso Gestor
-          </a>
-        </header>
-
-        <main className="max-w-md mx-auto text-center space-y-6 my-auto">
-          <div className="w-16 h-16 bg-slate-900 text-white rounded-3xl flex items-center justify-center mx-auto shadow-sm">
-            <Store className="w-8 h-8" />
-          </div>
-          <div className="space-y-2">
-            <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-              Plataforma de Lojas Parceiras
-            </h1>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Acesse a vitrine exclusiva da sua revenda digitando o endereço da sua loja ou cadastre uma nova.
-            </p>
-          </div>
-
-          <div className="space-y-3 pt-2">
-            <a
-              href="/cadastro"
-              className="w-full py-4 bg-slate-900 hover:bg-slate-800 text-white font-extrabold rounded-2xl flex items-center justify-center gap-2 shadow-sm transition text-xs"
-            >
-              <UserPlus className="w-4 h-4" /> Criar Minha Loja
-            </a>
-            <a
-              href="/elitesneaker"
-              className="w-full py-3.5 bg-white border border-slate-200 text-slate-700 font-bold rounded-2xl flex items-center justify-center gap-2 transition text-xs"
-            >
-              Ver Loja Demo: Elite Sneaker
-            </a>
-          </div>
-        </main>
-
-        <footer className="text-center text-[11px] text-slate-400 font-semibold py-4">
-          Revenda Hub · Todos os direitos reservados
-        </footer>
-      </div>
-    );
-  }
-
-  // TELA ADMIN MASTER
-  if (isAdminParam) {
-    if (!adminAuth) {
+  // ==========================================
+  // 1. TELA ADMIN DA PRÓPRIA LOJA (REVENDEDOR)
+  // ==========================================
+  if (isStoreAdminView && store) {
+    if (!storeAdminAuth) {
       return (
         <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
           <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-sm text-center">
@@ -447,181 +367,138 @@ export default function App() {
               <Lock className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-base font-black text-slate-900">Acesso Master Hub</h2>
-              <p className="text-xs text-slate-400 mt-0.5">Digite a senha para gerenciar os revendedores</p>
+              <h2 className="text-base font-black text-slate-900">Painel do Revendedor</h2>
+              <p className="text-xs text-slate-400 mt-0.5">{store.name}</p>
             </div>
-            <form onSubmit={handleAdminLogin} className="space-y-3">
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              if (storePassInput === '123456' || storePassInput === MASTER_PASSWORD) {
+                setStoreAdminAuth(true);
+              } else {
+                alert('Senha incorreta! (Padrão inicial: 123456)');
+              }
+            }} className="space-y-3">
               <input
                 type="password"
-                placeholder="Senha Master"
+                placeholder="Senha de Acesso"
                 autoFocus
-                value={passwordInput}
-                onChange={e => setPasswordInput(e.target.value)}
+                value={storePassInput}
+                onChange={e => setStorePassInput(e.target.value)}
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-center text-sm font-bold tracking-widest outline-none focus:border-slate-900"
               />
               <button
                 type="submit"
                 className="w-full py-3 bg-slate-900 text-white font-bold rounded-xl text-xs hover:bg-slate-800 transition"
               >
-                Entrar no Painel
+                Acessar Painel
               </button>
             </form>
+            <button
+              onClick={() => setIsStoreAdminView(false)}
+              className="text-xs font-semibold text-slate-400 hover:text-slate-700"
+            >
+              Voltar para a vitrine
+            </button>
           </div>
         </div>
       );
     }
 
     return (
-      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans pb-20">
+      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans pb-28">
         <header className="bg-white border-b border-slate-200 sticky top-0 z-20 px-4 py-3.5">
           <div className="max-w-2xl mx-auto flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="p-2 bg-slate-900 text-white rounded-xl font-black text-xs">RH</span>
+              <button
+                onClick={() => setIsStoreAdminView(false)}
+                className="p-1.5 hover:bg-slate-100 rounded-xl"
+              >
+                <ArrowLeft className="w-4 h-4 text-slate-700" />
+              </button>
               <div>
-                <h1 className="text-sm font-black text-slate-900">Gestão de Revendedores</h1>
-                <p className="text-[10px] text-slate-400 font-semibold">Revenda Hub Central</p>
+                <h1 className="text-sm font-black text-slate-900">Painel de Gestão da Loja</h1>
+                <p className="text-[10px] text-slate-400 font-semibold">{store.name}</p>
               </div>
             </div>
-            <a href="/" className="text-xs font-bold text-slate-500 hover:text-slate-900 px-3 py-1.5 bg-slate-100 rounded-xl">
-              Voltar à Home
-            </a>
+            <button
+              onClick={handleSaveStoreAdmin}
+              disabled={savingStoreAdmin}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition"
+            >
+              <Check className="w-3.5 h-3.5" />
+              {savingStoreAdmin ? 'Salvando...' : 'Salvar Alterações'}
+            </button>
           </div>
         </header>
 
         <main className="max-w-2xl mx-auto px-4 mt-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-black uppercase tracking-wider text-slate-400">
-              Lojas Cadastradas ({allStores.length})
-            </h2>
-            <button onClick={loadAllStores} className="text-xs font-bold text-blue-600 hover:underline">
-              Atualizar lista
-            </button>
+          <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 text-xs text-blue-900 space-y-1">
+            <p className="font-bold flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-blue-600" /> Dica para o Revendedor:
+            </p>
+            <p className="text-blue-700 leading-relaxed">
+              Baixe as fotos em alta resolução para postar nos seus stories e feed. Ajuste seu preço final de venda para cada peça e desmarque os itens que não deseja exibir.
+            </p>
           </div>
 
-          {loadingStores ? (
-            <p className="text-center py-10 text-xs text-slate-400 font-medium">Carregando...</p>
-          ) : (
-            <div className="space-y-3">
-              {allStores.map(s => {
-                const isPending = s.status === 'pendente';
-                const isBlocked = s.status === 'bloqueada';
-                const isActive = s.status === 'ativa';
-
-                return (
-                  <div key={s.id} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-2xs">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-extrabold text-sm text-slate-900">{s.name}</h3>
-                          <span
-                            className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md ${
-                              isPending
-                                ? 'bg-amber-100 text-amber-700'
-                                : isActive
-                                ? 'bg-emerald-100 text-emerald-700'
-                                : 'bg-red-100 text-red-700'
-                            }`}
-                          >
-                            {s.status || 'ativa'}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-400 font-medium mt-0.5">
-                          Link direto: <a href={`/${s.slug}`} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline font-bold">/{s.slug}</a>
-                        </p>
-                        <p className="text-xs text-slate-500 font-medium">WhatsApp: {s.whatsapp}</p>
-                        {s.plano_vencimento && (
-                          <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-1 font-semibold">
-                            <Calendar className="w-3 h-3 inline" /> Vencimento: {s.plano_vencimento}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex flex-col gap-1.5 shrink-0">
-                        {isPending && (
-                          <button
-                            onClick={() => handleUpdateStoreStatus(s.id, 'ativa')}
-                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center gap-1 shadow-2xs transition"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Aprovar Loja
-                          </button>
-                        )}
-
-                        {isActive && (
-                          <button
-                            onClick={() => handleUpdateStoreStatus(s.id, 'bloqueada')}
-                            className="px-3 py-1.5 bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-600 font-bold text-xs rounded-xl flex items-center gap-1 transition"
-                          >
-                            <Ban className="w-3.5 h-3.5" /> Bloquear
-                          </button>
-                        )}
-
-                        {isBlocked && (
-                          <button
-                            onClick={() => handleUpdateStoreStatus(s.id, 'ativa')}
-                            className="px-3 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold text-xs rounded-xl flex items-center gap-1 transition"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Reativar
-                          </button>
-                        )}
-
-                        <button
-                          onClick={() => handleRenewPlan(s.id)}
-                          className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] rounded-xl transition"
-                        >
-                          +30 Dias
-                        </button>
-                      </div>
-                    </div>
+          <div className="space-y-3">
+            {products.map(p => (
+              <div key={p.id} className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-2xs">
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={editActiveList[p.id] ?? true}
+                    onChange={e => setEditActiveList(prev => ({ ...prev, [p.id]: e.target.checked }))}
+                    className="w-4 h-4 rounded text-slate-900 focus:ring-slate-900 cursor-pointer shrink-0"
+                  />
+                  <div className="w-14 h-14 rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200 flex items-center justify-center">
+                    {p.image_url ? (
+                      <img src={p.image_url} alt={p.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <ImageIcon className="w-5 h-5 text-slate-300" />
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="font-extrabold text-xs text-slate-900 truncate">{p.name}</p>
+                    <p className="text-[11px] text-slate-400">
+                      Custo Hub: <strong>R$ {Number(p.price).toFixed(2)}</strong> | Estoque Total: <strong>{p.stock_quantity}</strong>
+                    </p>
+                    {p.image_url && (
+                      <button
+                        onClick={() => handleDownloadImage(p.image_url!, p.name)}
+                        className="text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 pt-0.5"
+                      >
+                        <Download className="w-3 h-3" /> Baixar Foto em Alta
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 self-end sm:self-center">
+                  <span className="text-xs font-bold text-slate-500">Seu Preço:</span>
+                  <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2 py-1">
+                    <span className="text-xs font-bold text-slate-400 mr-1">R$</span>
+                    <input
+                      type="number"
+                      step="0.50"
+                      min="0"
+                      value={editPriceList[p.id] ?? Number(p.price)}
+                      onChange={e => setEditPriceList(prev => ({ ...prev, [p.id]: parseFloat(e.target.value) || 0 }))}
+                      className="w-20 bg-transparent text-right font-black text-xs outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         </main>
       </div>
     );
   }
 
-  // LOJA NÃO ENCONTRADA
-  if (!loading && storeNotFound) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
-        <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-sm text-center space-y-3 shadow-sm">
-          <div className="w-12 h-12 bg-red-50 text-red-500 rounded-2xl flex items-center justify-center mx-auto">
-            <AlertCircle className="w-6 h-6" />
-          </div>
-          <h2 className="text-base font-extrabold text-slate-900">Loja não encontrada</h2>
-          <p className="text-xs text-slate-500 leading-relaxed">
-            O endereço <strong>/{storeSlug}</strong> ainda não foi registrado ou ativado.
-          </p>
-          <a
-            href="/"
-            className="inline-block mt-2 px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold"
-          >
-            Voltar para o início
-          </a>
-        </div>
-      </div>
-    );
-  }
-
-  // LOJA PENDENTE
-  if (!loading && store?.status === 'pendente') {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
-        <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-sm text-center space-y-3 shadow-sm">
-          <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mx-auto">
-            <AlertCircle className="w-6 h-6" />
-          </div>
-          <h2 className="text-base font-extrabold text-slate-900">{store.name}</h2>
-          <p className="text-xs text-slate-500 leading-relaxed">
-            Esta loja está em processo de aprovação pelo Hub e estará disponível em breve.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
+  // ==========================================
+  // 2. TELA DA VITRINE (CLIENTES)
+  // ==========================================
   if (loading || !store) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center text-xs font-semibold text-slate-400 animate-pulse">
@@ -630,9 +507,9 @@ export default function App() {
     );
   }
 
-  // VITRINE OFICIAL DA LOJA (Sem botão de baixar imagem para cliente)
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans antialiased pb-32">
+      {/* Topo */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-xs">
         <div className="max-w-xl mx-auto px-4 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -660,9 +537,9 @@ export default function App() {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setShowAdmin(true)}
+              onClick={() => setIsStoreAdminView(true)}
               className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-50 rounded-xl transition"
-              title="Ajustar Preços e Baixar Fotos"
+              title="Painel do Lojista"
             >
               <Settings className="w-4 h-4" />
             </button>
@@ -682,7 +559,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* Banner da Loja */}
+      {/* Banner */}
       <div className="max-w-xl mx-auto px-4 mt-3.5">
         <div 
           style={{ 
@@ -698,7 +575,7 @@ export default function App() {
               {store.name}
             </h2>
             <p className="text-xs text-slate-200 font-medium leading-relaxed">
-              Adicione os modelos na sacola e envie diretamente para o nosso WhatsApp.
+              Clique nas peças para escolher seu tamanho e adicione na sacola.
             </p>
           </div>
         </div>
@@ -710,7 +587,7 @@ export default function App() {
           <Search className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
           <input
             type="text"
-            placeholder="Buscar por nome ou modelo..."
+            placeholder="Buscar por modelo ou cor..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs font-medium placeholder-slate-400 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 shadow-2xs transition"
@@ -749,9 +626,7 @@ export default function App() {
               <button
                 onClick={() => setSelectedCategory('todos')}
                 className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
-                  selectedCategory === 'todos'
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-600 border-slate-200'
+                  selectedCategory === 'todos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
                 }`}
               >
                 Todas
@@ -776,15 +651,13 @@ export default function App() {
         {availableSizes.length > 0 && (
           <div className="space-y-1">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block px-1">
-              Tamanhos
+              Filtrar por Tamanho
             </span>
             <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
               <button
                 onClick={() => setSelectedSize('todos')}
                 className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
-                  selectedSize === 'todos'
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-600 border-slate-200'
+                  selectedSize === 'todos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
                 }`}
               >
                 Todos
@@ -812,7 +685,7 @@ export default function App() {
         {filtered.length === 0 ? (
           <div className="text-center py-14 bg-white border border-slate-200 rounded-3xl p-6 space-y-2">
             <ShoppingBag className="w-8 h-8 text-slate-300 mx-auto" />
-            <p className="text-xs font-bold text-slate-700">Nenhum produto disponível com esses filtros</p>
+            <p className="text-xs font-bold text-slate-700">Nenhum produto encontrado</p>
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-3">
@@ -823,7 +696,8 @@ export default function App() {
               return (
                 <div
                   key={p.id}
-                  className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden flex flex-col justify-between shadow-2xs hover:border-slate-400 transition"
+                  onClick={() => inStock && handleOpenProductSelection(p)}
+                  className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden flex flex-col justify-between shadow-2xs hover:border-slate-400 transition cursor-pointer group"
                 >
                   <div className="w-full aspect-square bg-slate-100 relative overflow-hidden flex items-center justify-center">
                     {p.image_url ? (
@@ -849,13 +723,11 @@ export default function App() {
 
                   <div className="p-3 flex flex-col justify-between flex-1">
                     <div>
-                      <h3 className="font-extrabold text-xs text-slate-900 line-clamp-2 leading-snug">
+                      <h3 className="font-extrabold text-xs text-slate-900 line-clamp-2 leading-snug group-hover:text-blue-600 transition">
                         {p.name}
                       </h3>
-                      {p.size && (
-                        <span className="inline-block text-[10px] font-bold text-slate-400 mt-1">
-                          Tam: {p.size}
-                        </span>
+                      {p.colors && (
+                        <p className="text-[10px] font-medium text-slate-400 mt-0.5 truncate">{p.colors}</p>
                       )}
                     </div>
 
@@ -871,10 +743,9 @@ export default function App() {
 
                       <button
                         disabled={!inStock}
-                        onClick={() => addToCart(p)}
                         className={`p-2 rounded-xl font-bold flex items-center justify-center transition shadow-2xs ${
                           inStock
-                            ? 'bg-slate-900 hover:bg-slate-800 text-white active:scale-95'
+                            ? 'bg-slate-900 group-hover:bg-blue-600 text-white'
                             : 'bg-slate-100 text-slate-300 cursor-not-allowed'
                         }`}
                       >
@@ -889,7 +760,106 @@ export default function App() {
         )}
       </main>
 
-      {/* Botão Flutuante de Carrinho */}
+      {/* MODAL DE ESCOLHA DE TAMANHO E COR (CLIENTE FINAL) */}
+      {selectedProduct && (
+        <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="min-w-0 pr-2">
+                <h2 className="font-black text-sm text-slate-900 truncate">{selectedProduct.name}</h2>
+                <span className="text-sm font-black text-emerald-600">
+                  R$ {getPrice(selectedProduct).toFixed(2)}
+                </span>
+              </div>
+              <button onClick={() => setSelectedProduct(null)} className="p-1 text-slate-400 hover:text-slate-900 rounded-full">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {selectedProduct.image_url && (
+              <div className="w-full h-44 rounded-2xl overflow-hidden bg-slate-100">
+                <img src={selectedProduct.image_url} alt={selectedProduct.name} className="w-full h-full object-cover" />
+              </div>
+            )}
+
+            {/* Seleção de Tamanho */}
+            <div className="space-y-2">
+              <label className="text-xs font-black text-slate-800 uppercase tracking-wider block">
+                Escolha o Tamanho:
+              </label>
+
+              {selectedProduct.variants && selectedProduct.variants.length > 0 ? (
+                <div className="grid grid-cols-4 gap-2">
+                  {selectedProduct.variants.map((v, idx) => {
+                    const inStock = v.stock_quantity > 0;
+                    const isSelected = chosenSize === v.size;
+
+                    return (
+                      <button
+                        key={idx}
+                        disabled={!inStock}
+                        type="button"
+                        onClick={() => {
+                          setChosenSize(v.size);
+                          if (v.color) setChosenColor(v.color);
+                        }}
+                        className={`py-2 px-1 rounded-xl font-black text-xs border flex flex-col items-center justify-center transition ${
+                          !inStock
+                            ? 'bg-slate-50 text-slate-300 border-slate-200 line-through cursor-not-allowed'
+                            : isSelected
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                        }`}
+                      >
+                        <span>{v.size}</span>
+                        <span className="text-[9px] font-normal opacity-70">
+                          {inStock ? `${v.stock_quantity} un` : 'Esgotado'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700">
+                  Tamanho Único
+                </div>
+              )}
+            </div>
+
+            {/* Quantidade */}
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+              <span className="text-xs font-black text-slate-800 uppercase">Quantidade:</span>
+              <div className="flex items-center border border-slate-200 rounded-xl bg-slate-50">
+                <button
+                  type="button"
+                  onClick={() => setChosenQuantity(Math.max(1, chosenQuantity - 1))}
+                  className="p-2 hover:bg-slate-200"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <span className="px-3 font-black text-xs">{chosenQuantity}</span>
+                <button
+                  type="button"
+                  onClick={() => setChosenQuantity(chosenQuantity + 1)}
+                  className="p-2 hover:bg-slate-200"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Botão Adicionar */}
+            <button
+              onClick={handleConfirmAddToCart}
+              className="w-full py-3.5 bg-slate-900 hover:bg-slate-800 text-white font-black rounded-2xl flex items-center justify-center gap-2 shadow-lg transition text-xs"
+            >
+              <ShoppingBag className="w-4 h-4" /> Adicionar na Sacola
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Botão Flutuante do Carrinho */}
       {cart.length > 0 && !showCart && (
         <div className="fixed bottom-4 left-4 right-4 z-20 max-w-xl mx-auto">
           <button
@@ -910,7 +880,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal Carrinho */}
+      {/* Modal Sacola */}
       {showCart && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs">
           <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
@@ -925,26 +895,29 @@ export default function App() {
             </div>
 
             <div className="divide-y divide-slate-100 max-h-52 overflow-y-auto space-y-2 pr-1">
-              {cart.map(item => (
-                <div key={item.product.id} className="pt-2 flex items-center justify-between text-xs">
+              {cart.map((item, index) => (
+                <div key={index} className="pt-2 flex items-center justify-between text-xs">
                   <div className="flex-1 pr-2">
                     <p className="font-extrabold text-slate-900 leading-tight">{item.product.name}</p>
-                    <p className="text-[10px] text-slate-400 mt-0.5">R$ {item.unitPrice.toFixed(2)} un</p>
+                    <p className="text-[11px] font-bold text-blue-600 mt-0.5">
+                      Tam: {item.selectedSize} {item.selectedColor && item.selectedColor !== 'Padrão' && `• ${item.selectedColor}`}
+                    </p>
+                    <p className="text-[10px] text-slate-400">R$ {item.unitPrice.toFixed(2)} un</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <div className="flex items-center border border-slate-200 rounded-lg bg-slate-50">
-                      <button onClick={() => updateCartQtd(item.product.id, -1)} className="p-1 hover:bg-slate-200">
+                      <button onClick={() => updateCartQtd(index, -1)} className="p-1 hover:bg-slate-200">
                         <Minus className="w-3 h-3" />
                       </button>
                       <span className="px-2 font-black text-xs">{item.quantity}</span>
-                      <button onClick={() => updateCartQtd(item.product.id, 1)} className="p-1 hover:bg-slate-200">
+                      <button onClick={() => updateCartQtd(index, 1)} className="p-1 hover:bg-slate-200">
                         <Plus className="w-3 h-3" />
                       </button>
                     </div>
                     <span className="font-black min-w-[50px] text-right text-slate-900">
                       R$ {(item.unitPrice * item.quantity).toFixed(2)}
                     </span>
-                    <button onClick={() => updateCartQtd(item.product.id, -item.quantity)} className="text-slate-300 hover:text-red-500 p-1">
+                    <button onClick={() => updateCartQtd(index, -item.quantity)} className="text-slate-300 hover:text-red-500 p-1">
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -976,91 +949,6 @@ export default function App() {
                 className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 transition text-xs"
               >
                 <MessageCircle className="w-4 h-4" /> Enviar Pedido no WhatsApp
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL ADMIN DO REVENDEDOR: BAIXAR FOTO + AJUSTE DE PREÇOS */}
-      {showAdmin && (
-        <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-md rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h2 className="font-black text-sm text-slate-900">Painel do Revendedor</h2>
-                <p className="text-[11px] text-slate-400 font-medium">{store.name}</p>
-              </div>
-              <button onClick={() => setShowAdmin(false)} className="p-1 hover:bg-slate-100 rounded-full">
-                <X className="w-5 h-5 text-slate-400" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <p className="text-xs text-slate-500 font-medium leading-relaxed">
-                Baixe as fotos oficiais para suas redes sociais e ajuste seus preços de venda:
-              </p>
-
-              <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto pr-1">
-                {products.map(p => (
-                  <div key={p.id} className="py-3 flex items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={editActiveList[p.id] ?? true}
-                        onChange={e => setEditActiveList(prev => ({ ...prev, [p.id]: e.target.checked }))}
-                        className="w-4 h-4 rounded text-slate-900 focus:ring-slate-900 cursor-pointer shrink-0"
-                      />
-                      
-                      <div className="w-10 h-10 rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200 flex items-center justify-center">
-                        {p.image_url ? (
-                          <img src={p.image_url} alt={p.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <ImageIcon className="w-4 h-4 text-slate-300" />
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <p className="font-extrabold text-slate-900 truncate">{p.name}</p>
-                        <p className="text-[10px] text-slate-400">
-                          Custo Hub: R$ {Number(p.price).toFixed(2)} | Estoque: {p.stock_quantity}
-                        </p>
-                        {p.image_url && (
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadImage(p.image_url!, p.name)}
-                            className="mt-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1"
-                          >
-                            <Download className="w-3 h-3" /> Baixar Foto
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1 font-bold shrink-0">
-                      <span className="text-slate-400">R$</span>
-                      <input
-                        type="number"
-                        step="0.50"
-                        min="0"
-                        value={editPriceList[p.id] ?? Number(p.price)}
-                        onChange={e => setEditPriceList(prev => ({ ...prev, [p.id]: parseFloat(e.target.value) || 0 }))}
-                        className="w-20 p-1.5 border border-slate-200 rounded-lg text-right font-black outline-none focus:border-slate-900 bg-slate-50"
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="border-t border-slate-100 pt-3">
-              <button
-                disabled={savingAdmin}
-                onClick={handleSaveAdmin}
-                className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-black rounded-xl flex items-center justify-center gap-2 transition text-xs"
-              >
-                <Check className="w-3.5 h-3.5" />
-                {savingAdmin ? 'Salvando...' : 'Salvar Alterações'}
               </button>
             </div>
           </div>
