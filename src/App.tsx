@@ -19,6 +19,8 @@ interface ProductItem {
   id: string;
   name: string;
   price: number;
+  cost_price?: number | null;
+  promotional_price?: number | null;
   stock_quantity: number;
   image_url?: string;
   custom_price?: number;
@@ -54,7 +56,6 @@ export default function App() {
   const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '');
   const pathParts = rawPath ? rawPath.split('/') : [];
 
-  // Roteamento
   const isMasterAdmin = rawPath === 'admin' || searchParams.get('admin') === 'true';
   const isRegister = rawPath === 'cadastro' || searchParams.get('cadastro') === 'true';
   const isStoreAdminRoute = pathParts.length > 1 && pathParts[1] === 'admin';
@@ -64,7 +65,6 @@ export default function App() {
     ? pathParts[0] || searchParams.get('loja') || ''
     : '';
 
-  // Estados principais
   const [store, setStore] = useState<StoreData | null>(null);
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -78,25 +78,17 @@ export default function App() {
   const [storeNotFound, setStoreNotFound] = useState(false);
   const [customerName, setCustomerName] = useState('');
 
-  // Modal de Detalhes / Escolha de Variação (Cliente)
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
   const [chosenSize, setChosenSize] = useState<string>('');
   const [chosenColor, setChosenColor] = useState<string>('');
   const [chosenQuantity, setChosenQuantity] = useState(1);
 
-  // Painel Administrativo da Loja (Revendedor)
   const [isStoreAdminView, setIsStoreAdminView] = useState(isStoreAdminRoute);
   const [storeAdminAuth, setStoreAdminAuth] = useState(false);
   const [storePassInput, setStorePassInput] = useState('');
   const [editPriceList, setEditPriceList] = useState<{ [productId: string]: number }>({});
   const [editActiveList, setEditActiveList] = useState<{ [productId: string]: boolean }>({});
   const [savingStoreAdmin, setSavingStoreAdmin] = useState(false);
-
-  // Painel Master do Hub
-  const [adminAuth, setAdminAuth] = useState(false);
-  const [masterPassInput, setMasterPassInput] = useState('');
-  const [allStores, setAllStores] = useState<StoreData[]>([]);
-  const [loadingStores, setLoadingStores] = useState(false);
 
   useEffect(() => {
     if (!isHome && !isMasterAdmin && !isRegister && storeSlug) {
@@ -123,13 +115,11 @@ export default function App() {
       }
       setStore(storeData);
 
-      // Produtos
       const { data: baseProducts } = await supabase
         .from('products')
         .select('*')
         .order('name');
 
-      // Variantes de estoque
       const { data: variantsData } = await supabase
         .from('product_variants')
         .select('*');
@@ -141,7 +131,6 @@ export default function App() {
         varMap.set(v.product_id, arr);
       });
 
-      // Preços customizados da loja
       const { data: customData } = await supabase
         .from('store_products')
         .select('*')
@@ -154,7 +143,9 @@ export default function App() {
 
       const list: ProductItem[] = (baseProducts || []).map(p => {
         const custom = customMap.get(p.id);
-        const finalPrice = custom?.custom_price !== undefined ? Number(custom.custom_price) : Number(p.price);
+        // O preço padrão da vitrine é o price (varejo normal), a menos que o revendedor tenha alterado
+        const defaultRetailPrice = Number(p.price);
+        const finalPrice = custom?.custom_price !== undefined ? Number(custom.custom_price) : defaultRetailPrice;
         const active = custom?.is_active !== undefined ? custom.is_active : true;
 
         initialPrices[p.id] = finalPrice;
@@ -179,14 +170,13 @@ export default function App() {
     }
   };
 
-  const getPrice = (p: ProductItem) => p.custom_price ?? Number(p.price);
+  const getRetailPrice = (p: ProductItem) => p.custom_price ?? Number(p.price);
+  const getHubCostPrice = (p: ProductItem) => p.cost_price !== null && p.cost_price !== undefined ? Number(p.cost_price) : Number(p.price);
 
-  // Abertura do Modal de Seleção de Variações
   const handleOpenProductSelection = (product: ProductItem) => {
     setSelectedProduct(product);
     setChosenQuantity(1);
 
-    // Se tiver variantes com estoque, pré-seleciona a primeira com estoque
     if (product.variants && product.variants.length > 0) {
       const firstAvailable = product.variants.find(v => v.stock_quantity > 0) || product.variants[0];
       setChosenSize(firstAvailable.size);
@@ -199,7 +189,6 @@ export default function App() {
 
   const handleConfirmAddToCart = () => {
     if (!selectedProduct) return;
-
     if (!chosenSize) {
       alert('Por favor, selecione um tamanho.');
       return;
@@ -223,7 +212,7 @@ export default function App() {
         {
           product: selectedProduct,
           quantity: chosenQuantity,
-          unitPrice: getPrice(selectedProduct),
+          unitPrice: getRetailPrice(selectedProduct),
           selectedSize: chosenSize,
           selectedColor: chosenColor,
         },
@@ -276,7 +265,6 @@ export default function App() {
     window.open(`https://wa.me/55${cleanWhats}?text=${encodeURIComponent(msg)}`, '_blank');
   };
 
-  // Download da Foto do Produto
   const handleDownloadImage = async (imageUrl: string, productName: string) => {
     try {
       const response = await fetch(imageUrl);
@@ -294,7 +282,6 @@ export default function App() {
     }
   };
 
-  // Salvar alterações de preços da loja
   const handleSaveStoreAdmin = async () => {
     if (!store) return;
     setSavingStoreAdmin(true);
@@ -321,7 +308,6 @@ export default function App() {
     }
   };
 
-  // Filtros
   const availableCategories = useMemo(() => {
     const set = new Set<string>();
     products.forEach(p => {
@@ -437,59 +423,63 @@ export default function App() {
               <Sparkles className="w-4 h-4 text-blue-600" /> Dica para o Revendedor:
             </p>
             <p className="text-blue-700 leading-relaxed">
-              Baixe as fotos em alta resolução para postar nos seus stories e feed. Ajuste seu preço final de venda para cada peça e desmarque os itens que não deseja exibir.
+              O <strong>Custo Hub</strong> é o seu valor de atacado. Defina ao lado o seu <strong>Preço de Venda</strong> para o seu cliente final na vitrine.
             </p>
           </div>
 
           <div className="space-y-3">
-            {products.map(p => (
-              <div key={p.id} className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-2xs">
-                <div className="flex items-center gap-3 flex-1 min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={editActiveList[p.id] ?? true}
-                    onChange={e => setEditActiveList(prev => ({ ...prev, [p.id]: e.target.checked }))}
-                    className="w-4 h-4 rounded text-slate-900 focus:ring-slate-900 cursor-pointer shrink-0"
-                  />
-                  <div className="w-14 h-14 rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200 flex items-center justify-center">
-                    {p.image_url ? (
-                      <img src={p.image_url} alt={p.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <ImageIcon className="w-5 h-5 text-slate-300" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="font-extrabold text-xs text-slate-900 truncate">{p.name}</p>
-                    <p className="text-[11px] text-slate-400">
-                      Custo Hub: <strong>R$ {Number(p.price).toFixed(2)}</strong> | Estoque Total: <strong>{p.stock_quantity}</strong>
-                    </p>
-                    {p.image_url && (
-                      <button
-                        onClick={() => handleDownloadImage(p.image_url!, p.name)}
-                        className="text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 pt-0.5"
-                      >
-                        <Download className="w-3 h-3" /> Baixar Foto em Alta
-                      </button>
-                    )}
-                  </div>
-                </div>
+            {products.map(p => {
+              const hubCost = getHubCostPrice(p);
 
-                <div className="flex items-center gap-2 self-end sm:self-center">
-                  <span className="text-xs font-bold text-slate-500">Seu Preço:</span>
-                  <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2 py-1">
-                    <span className="text-xs font-bold text-slate-400 mr-1">R$</span>
+              return (
+                <div key={p.id} className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-2xs">
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
                     <input
-                      type="number"
-                      step="0.50"
-                      min="0"
-                      value={editPriceList[p.id] ?? Number(p.price)}
-                      onChange={e => setEditPriceList(prev => ({ ...prev, [p.id]: parseFloat(e.target.value) || 0 }))}
-                      className="w-20 bg-transparent text-right font-black text-xs outline-none"
+                      type="checkbox"
+                      checked={editActiveList[p.id] ?? true}
+                      onChange={e => setEditActiveList(prev => ({ ...prev, [p.id]: e.target.checked }))}
+                      className="w-4 h-4 rounded text-slate-900 focus:ring-slate-900 cursor-pointer shrink-0"
                     />
+                    <div className="w-14 h-14 rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200 flex items-center justify-center">
+                      {p.image_url ? (
+                        <img src={p.image_url} alt={p.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <ImageIcon className="w-5 h-5 text-slate-300" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="font-extrabold text-xs text-slate-900 truncate">{p.name}</p>
+                      <p className="text-[11px] text-slate-400">
+                        Custo Atacado Hub: <strong className="text-emerald-700">R$ {hubCost.toFixed(2)}</strong> | Estoque: <strong>{p.stock_quantity} un</strong>
+                      </p>
+                      {p.image_url && (
+                        <button
+                          onClick={() => handleDownloadImage(p.image_url!, p.name)}
+                          className="text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 pt-0.5"
+                        >
+                          <Download className="w-3 h-3" /> Baixar Foto em Alta
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-end sm:self-center">
+                    <span className="text-xs font-bold text-slate-500">Seu Preço de Venda:</span>
+                    <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2 py-1">
+                      <span className="text-xs font-bold text-slate-400 mr-1">R$</span>
+                      <input
+                        type="number"
+                        step="0.50"
+                        min="0"
+                        value={editPriceList[p.id] ?? Number(p.price)}
+                        onChange={e => setEditPriceList(prev => ({ ...prev, [p.id]: parseFloat(e.target.value) || 0 }))}
+                        className="w-20 bg-transparent text-right font-black text-xs outline-none"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </main>
       </div>
@@ -509,7 +499,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans antialiased pb-32">
-      {/* Topo */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-xs">
         <div className="max-w-xl mx-auto px-4 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -559,7 +548,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Banner */}
       <div className="max-w-xl mx-auto px-4 mt-3.5">
         <div 
           style={{ 
@@ -581,7 +569,6 @@ export default function App() {
         </div>
       </div>
 
-      {/* Busca e Filtros */}
       <div className="max-w-xl mx-auto px-4 mt-3.5 space-y-2.5">
         <div className="relative">
           <Search className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
@@ -680,7 +667,6 @@ export default function App() {
         )}
       </div>
 
-      {/* Grid de Produtos */}
       <main className="max-w-xl mx-auto px-4 mt-4">
         {filtered.length === 0 ? (
           <div className="text-center py-14 bg-white border border-slate-200 rounded-3xl p-6 space-y-2">
@@ -690,7 +676,7 @@ export default function App() {
         ) : (
           <div className="grid grid-cols-2 gap-3">
             {filtered.map(p => {
-              const price = getPrice(p);
+              const retailPrice = getRetailPrice(p);
               const inStock = p.stock_quantity > 0;
 
               return (
@@ -737,7 +723,7 @@ export default function App() {
                           Valor
                         </span>
                         <span className="text-sm font-black text-slate-900">
-                          R$ {price.toFixed(2)}
+                          R$ {retailPrice.toFixed(2)}
                         </span>
                       </div>
 
@@ -760,7 +746,6 @@ export default function App() {
         )}
       </main>
 
-      {/* MODAL DE ESCOLHA DE TAMANHO E COR (CLIENTE FINAL) */}
       {selectedProduct && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs animate-in fade-in">
           <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
@@ -768,7 +753,7 @@ export default function App() {
               <div className="min-w-0 pr-2">
                 <h2 className="font-black text-sm text-slate-900 truncate">{selectedProduct.name}</h2>
                 <span className="text-sm font-black text-emerald-600">
-                  R$ {getPrice(selectedProduct).toFixed(2)}
+                  R$ {getRetailPrice(selectedProduct).toFixed(2)}
                 </span>
               </div>
               <button onClick={() => setSelectedProduct(null)} className="p-1 text-slate-400 hover:text-slate-900 rounded-full">
@@ -782,7 +767,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Seleção de Tamanho */}
             <div className="space-y-2">
               <label className="text-xs font-black text-slate-800 uppercase tracking-wider block">
                 Escolha o Tamanho:
@@ -826,7 +810,6 @@ export default function App() {
               )}
             </div>
 
-            {/* Quantidade */}
             <div className="flex items-center justify-between pt-2 border-t border-slate-100">
               <span className="text-xs font-black text-slate-800 uppercase">Quantidade:</span>
               <div className="flex items-center border border-slate-200 rounded-xl bg-slate-50">
@@ -848,7 +831,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Botão Adicionar */}
             <button
               onClick={handleConfirmAddToCart}
               className="w-full py-3.5 bg-slate-900 hover:bg-slate-800 text-white font-black rounded-2xl flex items-center justify-center gap-2 shadow-lg transition text-xs"
@@ -859,7 +841,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Botão Flutuante do Carrinho */}
       {cart.length > 0 && !showCart && (
         <div className="fixed bottom-4 left-4 right-4 z-20 max-w-xl mx-auto">
           <button
@@ -880,7 +861,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal Sacola */}
       {showCart && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs">
           <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
@@ -911,7 +891,7 @@ export default function App() {
                       </button>
                       <span className="px-2 font-black text-xs">{item.quantity}</span>
                       <button onClick={() => updateCartQtd(index, 1)} className="p-1 hover:bg-slate-200">
-                        <Plus className="w-3 h-3" />
+                        <Plus className="w-3.5 h-3.5" />
                       </button>
                     </div>
                     <span className="font-black min-w-[50px] text-right text-slate-900">
