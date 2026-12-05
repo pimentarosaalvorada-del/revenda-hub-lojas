@@ -13,6 +13,7 @@ interface ProductVariant {
   size: string;
   color?: string;
   stock_quantity: number;
+  image_url?: string;
 }
 
 interface ProductItem {
@@ -30,6 +31,15 @@ interface ProductItem {
   colors?: string;
   size?: string;
   variants?: ProductVariant[];
+}
+
+interface DisplayCardItem {
+  key: string;
+  product: ProductItem;
+  colorName: string;
+  coverImage: string;
+  availableSizes: string[];
+  totalColorStock: number;
 }
 
 interface CartItem {
@@ -79,10 +89,14 @@ export default function App() {
   const [loading, setLoading] = useState(!isHome && !isMasterAdmin);
   const [storeNotFound, setStoreNotFound] = useState(false);
   const [customerName, setCustomerName] = useState('');
+
+  // Modal com troca dinâmica de fotos e cores
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
+  const [chosenColor, setChosenColor] = useState<string>('Padrão');
   const [chosenSize, setChosenSize] = useState<string>('');
-  const [chosenColor, setChosenColor] = useState<string>('');
   const [chosenQuantity, setChosenQuantity] = useState(1);
+
+  // Admin da loja
   const [isStoreAdminView, setIsStoreAdminView] = useState(isStoreAdminRoute);
   const [storeAdminAuth, setStoreAdminAuth] = useState(false);
   const [storePassInput, setStorePassInput] = useState('');
@@ -212,27 +226,68 @@ export default function App() {
   const getRetailPrice = (p: ProductItem) => p.custom_price ?? Number(p.price);
   const getHubCostPrice = (p: ProductItem) => p.cost_price !== null && p.cost_price !== undefined ? Number(p.cost_price) : Number(p.price);
 
-  const handleOpenProductSelection = (product: ProductItem) => {
+  // Abertura do modal já pré-selecionando a cor do card clicado
+  const handleOpenProductSelection = (product: ProductItem, initialColor?: string) => {
     setSelectedProduct(product);
     setChosenQuantity(1);
-    if (product.variants && product.variants.length > 0) {
-      // Se houver filtro ativo de tamanho, seleciona ele automaticamente se estiver em estoque
+
+    const hasVars = product.variants && product.variants.length > 0;
+    if (hasVars) {
+      const targetColor = initialColor && initialColor !== 'Padrão'
+        ? initialColor
+        : (product.variants![0].color || 'Padrão');
+
+      setChosenColor(targetColor);
+
+      const matchingVariants = product.variants!.filter(v => (v.color || 'Padrão').toLowerCase() === targetColor.toLowerCase());
+      const firstAvail = matchingVariants.find(v => v.stock_quantity > 0) || matchingVariants[0] || product.variants![0];
+
       if (selectedSize !== 'todos') {
-        const matchSize = product.variants.find(v => v.size.toLowerCase() === selectedSize.toLowerCase() && v.stock_quantity > 0);
-        if (matchSize) {
-          setChosenSize(matchSize.size);
-          setChosenColor(matchSize.color || product.colors || 'Padrão');
-          return;
-        }
+        const matchSize = matchingVariants.find(v => v.size.toLowerCase() === selectedSize.toLowerCase() && v.stock_quantity > 0);
+        setChosenSize(matchSize ? matchSize.size : (firstAvail ? firstAvail.size : ''));
+      } else {
+        setChosenSize(firstAvail ? firstAvail.size : '');
       }
-      const firstAvailable = product.variants.find(v => v.stock_quantity > 0) || product.variants[0];
-      setChosenSize(firstAvailable.size);
-      setChosenColor(firstAvailable.color || product.colors || 'Padrão');
     } else {
-      setChosenSize(product.size || 'Único');
       setChosenColor(product.colors || 'Padrão');
+      setChosenSize(product.size || 'Único');
     }
   };
+
+  // Cores disponíveis da peça com suas respectivas fotos
+  const activeProductColors = useMemo(() => {
+    if (!selectedProduct || !selectedProduct.variants || selectedProduct.variants.length === 0) {
+      return selectedProduct?.colors ? [{ color: selectedProduct.colors, img: selectedProduct.image_url || '' }] : [{ color: 'Padrão', img: selectedProduct?.image_url || '' }];
+    }
+    const colorMap = new Map<string, string>();
+    selectedProduct.variants.forEach(v => {
+      const c = v.color?.trim() || 'Padrão';
+      if (!colorMap.has(c)) {
+        colorMap.set(c, v.image_url || selectedProduct.image_url || '');
+      }
+    });
+    return Array.from(colorMap.entries()).map(([color, img]) => ({ color, img }));
+  }, [selectedProduct]);
+
+  // Foto em destaque no modal que troca conforme a cor selecionada
+  const activeModalImage = useMemo(() => {
+    if (!selectedProduct) return '';
+    if (selectedProduct.variants && selectedProduct.variants.length > 0) {
+      const varWithImg = selectedProduct.variants.find(
+        v => (v.color || 'Padrão').toLowerCase() === chosenColor.toLowerCase() && v.image_url
+      );
+      if (varWithImg?.image_url) return varWithImg.image_url;
+    }
+    return selectedProduct.image_url || '';
+  }, [selectedProduct, chosenColor]);
+
+  // Variações da cor atualmente selecionada no modal
+  const variantsForChosenColor = useMemo(() => {
+    if (!selectedProduct || !selectedProduct.variants) return [];
+    return selectedProduct.variants.filter(
+      v => (v.color || 'Padrão').toLowerCase() === chosenColor.toLowerCase()
+    );
+  }, [selectedProduct, chosenColor]);
 
   const handleConfirmAddToCart = () => {
     if (!selectedProduct) return;
@@ -361,7 +416,7 @@ export default function App() {
     return Array.from(set).sort();
   }, [products]);
 
-  // Subcategorias disponíveis (contextualizadas pela categoria selecionada se houver)
+  // Subcategorias disponíveis
   const availableSubcategories = useMemo(() => {
     const set = new Set<string>();
     products.forEach(p => {
@@ -386,20 +441,63 @@ export default function App() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   }, [products]);
 
-  const activeProducts = products.filter(p => p.is_active !== false);
-  const filtered = activeProducts.filter(p => {
+  // Desmembra visualmente por cor para exibir no feed
+  const displayCards: DisplayCardItem[] = useMemo(() => {
+    const activeProducts = products.filter(p => p.is_active !== false);
+    const cards: DisplayCardItem[] = [];
+
+    activeProducts.forEach(p => {
+      if (p.variants && p.variants.length > 0) {
+        const colorMap = new Map<string, ProductVariant[]>();
+        p.variants.forEach(v => {
+          const c = v.color?.trim() || 'Padrão';
+          const list = colorMap.get(c) || [];
+          list.push(v);
+          colorMap.set(c, list);
+        });
+
+        colorMap.forEach((vars, colorName) => {
+          const varWithImg = vars.find(v => v.image_url);
+          const coverImage = varWithImg?.image_url || p.image_url || '';
+          const availableSizes = vars.filter(v => v.stock_quantity > 0).map(v => v.size);
+          const totalColorStock = vars.reduce((acc, v) => acc + (v.stock_quantity || 0), 0);
+
+          cards.push({
+            key: `${p.id}-${colorName}`,
+            product: p,
+            colorName,
+            coverImage,
+            availableSizes,
+            totalColorStock,
+          });
+        });
+      } else {
+        cards.push({
+          key: p.id,
+          product: p,
+          colorName: p.colors || 'Padrão',
+          coverImage: p.image_url || '',
+          availableSizes: p.size ? p.size.split(',').map(s => s.trim()) : ['Único'],
+          totalColorStock: p.stock_quantity,
+        });
+      }
+    });
+
+    return cards;
+  }, [products]);
+
+  // Filtro sobre os cards por cor
+  const filteredCards = displayCards.filter(card => {
+    const p = card.product;
     const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase()) ||
+      card.colorName.toLowerCase().includes(search.toLowerCase()) ||
       (p.category && p.category.toLowerCase().includes(search.toLowerCase())) ||
       (p.subcategory && p.subcategory.toLowerCase().includes(search.toLowerCase()));
 
-    const matchesStock = filterMode === 'todos' ? true : p.stock_quantity > 0;
+    const matchesStock = filterMode === 'todos' ? true : card.totalColorStock > 0;
     const matchesCategory = selectedCategory === 'todos' || (p.category?.trim().toLowerCase() === selectedCategory.toLowerCase());
     const matchesSubcategory = selectedSubcategory === 'todos' || (p.subcategory?.trim().toLowerCase() === selectedSubcategory.toLowerCase());
-    const matchesSize = selectedSize === 'todos' || (
-      p.variants && p.variants.length > 0
-        ? p.variants.some(v => v.size.trim().toLowerCase() === selectedSize.toLowerCase() && v.stock_quantity > 0)
-        : (p.size ? p.size.split(',').map(s => s.trim().toLowerCase()).includes(selectedSize.toLowerCase()) : false)
-    );
+    const matchesSize = selectedSize === 'todos' || card.availableSizes.some(s => s.toLowerCase() === selectedSize.toLowerCase());
 
     return matchesSearch && matchesStock && matchesCategory && matchesSubcategory && matchesSize;
   });
@@ -630,7 +728,7 @@ export default function App() {
               {store.name}
             </h2>
             <p className="text-xs text-slate-200 font-medium leading-relaxed">
-              Clique nas peças para escolher seu tamanho e adicione na sacola.
+              Clique nas peças para ver todas as cores disponíveis e escolher seu tamanho.
             </p>
           </div>
         </div>
@@ -657,7 +755,7 @@ export default function App() {
                 : 'bg-white text-slate-600 border-slate-200'
             }`}
           >
-            Todos ({products.length})
+            Todos ({filteredCards.length})
           </button>
           <button
             onClick={() => setFilterMode('disponiveis')}
@@ -786,8 +884,9 @@ export default function App() {
         )}
       </div>
 
+      {/* Grid Principal com os cards separados por Cor */}
       <main className="max-w-xl mx-auto px-4 mt-4">
-        {filtered.length === 0 ? (
+        {filteredCards.length === 0 ? (
           <div className="text-center py-14 bg-white border border-slate-200 rounded-3xl p-6 space-y-2">
             <ShoppingBag className="w-8 h-8 text-slate-300 mx-auto" />
             <p className="text-xs font-bold text-slate-700">Nenhum produto encontrado</p>
@@ -802,20 +901,22 @@ export default function App() {
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-3">
-            {filtered.map(p => {
+            {filteredCards.map(card => {
+              const p = card.product;
               const retailPrice = getRetailPrice(p);
-              const inStock = p.stock_quantity > 0;
+              const inStock = card.totalColorStock > 0;
+
               return (
                 <div
-                  key={p.id}
-                  onClick={() => inStock && handleOpenProductSelection(p)}
+                  key={card.key}
+                  onClick={() => inStock && handleOpenProductSelection(p, card.colorName)}
                   className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden flex flex-col justify-between shadow-2xs hover:border-slate-400 transition cursor-pointer group"
                 >
                   <div className="w-full aspect-square bg-slate-100 relative overflow-hidden flex items-center justify-center">
-                    {p.image_url ? (
+                    {card.coverImage ? (
                       <img 
-                        src={p.image_url} 
-                        alt={p.name} 
+                        src={card.coverImage} 
+                        alt={`${p.name} - ${card.colorName}`} 
                         className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                       />
                     ) : (
@@ -838,9 +939,18 @@ export default function App() {
                       <h3 className="font-extrabold text-xs text-slate-900 line-clamp-2 leading-snug group-hover:text-blue-600 transition">
                         {p.name}
                       </h3>
-                      {p.subcategory && (
-                        <p className="text-[10px] font-bold text-slate-400 mt-0.5 truncate">{p.subcategory}</p>
-                      )}
+                      <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                        {card.colorName && card.colorName !== 'Padrão' && (
+                          <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-md">
+                            {card.colorName}
+                          </span>
+                        )}
+                        {p.subcategory && (
+                          <span className="text-[10px] font-medium text-slate-400">
+                            {p.subcategory}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="mt-3 pt-2 border-t border-slate-100 flex items-end justify-between">
@@ -871,9 +981,10 @@ export default function App() {
         )}
       </main>
 
+      {/* Modal com Troca de Fotos e Cores em tempo real */}
       {selectedProduct && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
+          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[92vh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="min-w-0 pr-2">
                 <h2 className="font-black text-sm text-slate-900 truncate">{selectedProduct.name}</h2>
@@ -886,19 +997,65 @@ export default function App() {
               </button>
             </div>
 
-            {selectedProduct.image_url && (
-              <div className="w-full h-44 rounded-2xl overflow-hidden bg-slate-100">
-                <img src={selectedProduct.image_url} alt={selectedProduct.name} className="w-full h-full object-cover" />
+            {/* Foto dinâmica que troca com o toque na cor */}
+            <div className="w-full h-52 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
+              {activeModalImage ? (
+                <img src={activeModalImage} alt={selectedProduct.name} className="w-full h-full object-cover transition duration-300" />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-slate-300">
+                  <ImageIcon className="w-10 h-10" />
+                </div>
+              )}
+            </div>
+
+            {/* Seletor de Cores com Miniaturas */}
+            {activeProductColors.length > 1 && (
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-black text-slate-800 uppercase tracking-wider block">
+                  Escolha a Cor: <span className="text-blue-600 font-bold ml-1">{chosenColor}</span>
+                </label>
+                <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+                  {activeProductColors.map(({ color, img }) => {
+                    const isSelected = chosenColor.toLowerCase() === color.toLowerCase();
+                    return (
+                      <button
+                        key={color}
+                        type="button"
+                        onClick={() => {
+                          setChosenColor(color);
+                          const varsInThisColor = selectedProduct.variants?.filter(
+                            v => (v.color || 'Padrão').toLowerCase() === color.toLowerCase()
+                          ) || [];
+                          const firstAvail = varsInThisColor.find(v => v.stock_quantity > 0) || varsInThisColor[0];
+                          if (firstAvail) setChosenSize(firstAvail.size);
+                        }}
+                        className={`flex items-center gap-1.5 p-1.5 pr-3 rounded-xl border text-xs font-bold transition shrink-0 ${
+                          isSelected
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                        }`}
+                      >
+                        {img && (
+                          <div className="w-6 h-6 rounded-lg overflow-hidden bg-slate-100 shrink-0">
+                            <img src={img} alt={color} className="w-full h-full object-cover" />
+                          </div>
+                        )}
+                        <span>{color}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
+            {/* Seletor de Tamanhos correspondente à cor selecionada */}
             <div className="space-y-2">
-              <label className="text-xs font-black text-slate-800 uppercase tracking-wider block">
+              <label className="text-[11px] font-black text-slate-800 uppercase tracking-wider block">
                 Escolha o Tamanho:
               </label>
-              {selectedProduct.variants && selectedProduct.variants.length > 0 ? (
+              {variantsForChosenColor.length > 0 ? (
                 <div className="grid grid-cols-4 gap-2">
-                  {selectedProduct.variants.map((v, idx) => {
+                  {variantsForChosenColor.map((v, idx) => {
                     const inStock = v.stock_quantity > 0;
                     const isSelected = chosenSize === v.size;
                     return (
@@ -906,10 +1063,7 @@ export default function App() {
                         key={idx}
                         disabled={!inStock}
                         type="button"
-                        onClick={() => {
-                          setChosenSize(v.size);
-                          if (v.color) setChosenColor(v.color);
-                        }}
+                        onClick={() => setChosenSize(v.size)}
                         className={`py-2 px-1 rounded-xl font-black text-xs border flex flex-col items-center justify-center transition ${
                           !inStock
                             ? 'bg-slate-50 text-slate-300 border-slate-200 line-through cursor-not-allowed'
@@ -964,6 +1118,7 @@ export default function App() {
         </div>
       )}
 
+      {/* Botão Flutuante da Sacola */}
       {cart.length > 0 && !showCart && (
         <div className="fixed bottom-4 left-4 right-4 z-20 max-w-xl mx-auto">
           <button
@@ -984,6 +1139,7 @@ export default function App() {
         </div>
       )}
 
+      {/* Drawer da Sacola */}
       {showCart && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs">
           <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[90vh] overflow-y-auto space-y-4">
