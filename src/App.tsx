@@ -3,7 +3,7 @@ import { supabase } from './supabase';
 import { 
   ShoppingBag, Search, Plus, Minus, Trash2, 
   MessageCircle, Settings, X, Check, ArrowRight, ShieldCheck, Sparkles, Image as ImageIcon,
-  UserPlus, Store, AlertCircle, Lock, Calendar, CheckCircle2, Ban, Download, ArrowLeft, Layers
+  UserPlus, Store, AlertCircle, Lock, Calendar, CheckCircle2, Ban, Download, ArrowLeft, Layers, RotateCcw
 } from 'lucide-react';
 
 const MASTER_PASSWORD = 'hub123';
@@ -53,15 +53,13 @@ interface StoreData {
 }
 
 export default function App() {
-  const searchParams = new URLSearchParams(window.location.search);
+  const searchParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '');
   const pathParts = rawPath ? rawPath.split('/') : [];
-
   const isMasterAdmin = rawPath === 'admin' || searchParams.get('admin') === 'true';
   const isRegister = rawPath === 'cadastro' || searchParams.get('cadastro') === 'true';
   const isStoreAdminRoute = pathParts.length > 1 && pathParts[1] === 'admin';
   const isHome = pathParts.length === 0 && !searchParams.get('loja');
-
   const storeSlug = !isHome && !isMasterAdmin && !isRegister
     ? pathParts[0] || searchParams.get('loja') || ''
     : '';
@@ -71,28 +69,67 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'todos' | 'disponiveis'>('todos');
-  
-  // Filtros de Categoria, Subcategoria e Tamanho
-  const [selectedCategory, setSelectedCategory] = useState<string>('todos');
-  const [selectedSubcategory, setSelectedSubcategory] = useState<string>('todos');
-  const [selectedSize, setSelectedSize] = useState<string>('todos');
-  
+
+  // Filtros de Categoria, Subcategoria e Tamanho sincronizados com a URL
+  const [selectedCategory, setSelectedCategory] = useState<string>(searchParams.get('categoria') || 'todos');
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string>(searchParams.get('subcategoria') || 'todos');
+  const [selectedSize, setSelectedSize] = useState<string>(searchParams.get('tamanho') || 'todos');
+
   const [showCart, setShowCart] = useState(false);
   const [loading, setLoading] = useState(!isHome && !isMasterAdmin);
   const [storeNotFound, setStoreNotFound] = useState(false);
   const [customerName, setCustomerName] = useState('');
-
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
   const [chosenSize, setChosenSize] = useState<string>('');
   const [chosenColor, setChosenColor] = useState<string>('');
   const [chosenQuantity, setChosenQuantity] = useState(1);
-
   const [isStoreAdminView, setIsStoreAdminView] = useState(isStoreAdminRoute);
   const [storeAdminAuth, setStoreAdminAuth] = useState(false);
   const [storePassInput, setStorePassInput] = useState('');
   const [editPriceList, setEditPriceList] = useState<{ [productId: string]: number }>({});
   const [editActiveList, setEditActiveList] = useState<{ [productId: string]: boolean }>({});
   const [savingStoreAdmin, setSavingStoreAdmin] = useState(false);
+
+  // Atualiza a URL sem recarregar a página (permite copiar e compartilhar o link filtrado)
+  const updateFilterUrl = (cat: string, sub: string, tam: string) => {
+    const params = new URLSearchParams(window.location.search);
+    if (cat && cat !== 'todos') params.set('categoria', cat);
+    else params.delete('categoria');
+
+    if (sub && sub !== 'todos') params.set('subcategoria', sub);
+    else params.delete('subcategoria');
+
+    if (tam && tam !== 'todos') params.set('tamanho', tam);
+    else params.delete('tamanho');
+
+    const query = params.toString();
+    const newUrl = query ? `${window.location.pathname}?${query}` : window.location.pathname;
+    window.history.replaceState({}, '', newUrl);
+  };
+
+  const handleSelectCategory = (cat: string) => {
+    setSelectedCategory(cat);
+    setSelectedSubcategory('todos');
+    updateFilterUrl(cat, 'todos', selectedSize);
+  };
+
+  const handleSelectSubcategory = (sub: string) => {
+    setSelectedSubcategory(sub);
+    updateFilterUrl(selectedCategory, sub, selectedSize);
+  };
+
+  const handleSelectSize = (tam: string) => {
+    setSelectedSize(tam);
+    updateFilterUrl(selectedCategory, selectedSubcategory, tam);
+  };
+
+  const handleClearAllFilters = () => {
+    setSelectedCategory('todos');
+    setSelectedSubcategory('todos');
+    setSelectedSize('todos');
+    setSearch('');
+    updateFilterUrl('todos', 'todos', 'todos');
+  };
 
   useEffect(() => {
     if (!isHome && !isMasterAdmin && !isRegister && storeSlug) {
@@ -141,7 +178,6 @@ export default function App() {
         .eq('store_id', storeData.id);
 
       const customMap = new Map((customData || []).map(cp => [cp.product_id, cp]));
-
       const initialPrices: { [key: string]: number } = {};
       const initialActives: { [key: string]: boolean } = {};
 
@@ -179,8 +215,16 @@ export default function App() {
   const handleOpenProductSelection = (product: ProductItem) => {
     setSelectedProduct(product);
     setChosenQuantity(1);
-
     if (product.variants && product.variants.length > 0) {
+      // Se houver filtro ativo de tamanho, seleciona ele automaticamente se estiver em estoque
+      if (selectedSize !== 'todos') {
+        const matchSize = product.variants.find(v => v.size.toLowerCase() === selectedSize.toLowerCase() && v.stock_quantity > 0);
+        if (matchSize) {
+          setChosenSize(matchSize.size);
+          setChosenColor(matchSize.color || product.colors || 'Padrão');
+          return;
+        }
+      }
       const firstAvailable = product.variants.find(v => v.stock_quantity > 0) || product.variants[0];
       setChosenSize(firstAvailable.size);
       setChosenColor(firstAvailable.color || product.colors || 'Padrão');
@@ -256,11 +300,9 @@ export default function App() {
       }
       msg += `   ▪️ Valor: R$ ${i.unitPrice.toFixed(2)} un → *R$ ${(i.unitPrice * i.quantity).toFixed(2)}*\n\n`;
     });
-
     msg += `━━━━━━━━━━━━━━━━━━━━━\n`;
     msg += `*TOTAL:* *R$ ${itemsTotal.toFixed(2)}*\n`;
     msg += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
-
     msg += `👤 *Cliente:* ${customerName.trim() || 'Não informado'}\n\n`;
     msg += `Olá! Montei meu pedido no catálogo. Como combinamos o pagamento e a entrega?`;
 
@@ -301,7 +343,6 @@ export default function App() {
         .upsert(rows, { onConflict: 'store_id,product_id' });
 
       if (error) throw error;
-
       alert('Preços e catálogo atualizados com sucesso!');
       loadStoreData();
     } catch (e: any) {
@@ -350,18 +391,20 @@ export default function App() {
     const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase()) ||
       (p.category && p.category.toLowerCase().includes(search.toLowerCase())) ||
       (p.subcategory && p.subcategory.toLowerCase().includes(search.toLowerCase()));
-      
+
     const matchesStock = filterMode === 'todos' ? true : p.stock_quantity > 0;
     const matchesCategory = selectedCategory === 'todos' || (p.category?.trim().toLowerCase() === selectedCategory.toLowerCase());
     const matchesSubcategory = selectedSubcategory === 'todos' || (p.subcategory?.trim().toLowerCase() === selectedSubcategory.toLowerCase());
-    
     const matchesSize = selectedSize === 'todos' || (
       p.variants && p.variants.length > 0
         ? p.variants.some(v => v.size.trim().toLowerCase() === selectedSize.toLowerCase() && v.stock_quantity > 0)
         : (p.size ? p.size.split(',').map(s => s.trim().toLowerCase()).includes(selectedSize.toLowerCase()) : false)
     );
+
     return matchesSearch && matchesStock && matchesCategory && matchesSubcategory && matchesSize;
   });
+
+  const hasFilterActive = selectedCategory !== 'todos' || selectedSubcategory !== 'todos' || selectedSize !== 'todos' || search !== '';
 
   // ==========================================
   // 1. TELA ADMIN DA PRÓPRIA LOJA (REVENDEDOR)
@@ -452,7 +495,6 @@ export default function App() {
           <div className="space-y-3">
             {products.map(p => {
               const hubCost = getHubCostPrice(p);
-
               return (
                 <div key={p.id} className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-2xs">
                   <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -550,7 +592,6 @@ export default function App() {
               </p>
             </div>
           </div>
-
           <div className="flex items-center gap-2">
             <button
               onClick={() => setIsStoreAdminView(true)}
@@ -559,7 +600,6 @@ export default function App() {
             >
               <Settings className="w-4 h-4" />
             </button>
-
             <button
               onClick={() => setShowCart(true)}
               className="relative p-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow-xs transition"
@@ -639,7 +679,7 @@ export default function App() {
             </span>
             <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
               <button
-                onClick={() => { setSelectedCategory('todos'); setSelectedSubcategory('todos'); }}
+                onClick={() => handleSelectCategory('todos')}
                 className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
                   selectedCategory === 'todos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
                 }`}
@@ -649,7 +689,7 @@ export default function App() {
               {availableCategories.map(cat => (
                 <button
                   key={cat}
-                  onClick={() => { setSelectedCategory(cat); setSelectedSubcategory('todos'); }}
+                  onClick={() => handleSelectCategory(cat)}
                   className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
                     selectedCategory.toLowerCase() === cat.toLowerCase()
                       ? 'bg-slate-900 text-white border-slate-900'
@@ -671,7 +711,7 @@ export default function App() {
             </span>
             <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
               <button
-                onClick={() => setSelectedSubcategory('todos')}
+                onClick={() => handleSelectSubcategory('todos')}
                 className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
                   selectedSubcategory === 'todos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
                 }`}
@@ -681,7 +721,7 @@ export default function App() {
               {availableSubcategories.map(sub => (
                 <button
                   key={sub}
-                  onClick={() => setSelectedSubcategory(sub)}
+                  onClick={() => handleSelectSubcategory(sub)}
                   className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
                     selectedSubcategory.toLowerCase() === sub.toLowerCase()
                       ? 'bg-slate-900 text-white border-slate-900'
@@ -703,7 +743,7 @@ export default function App() {
             </span>
             <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
               <button
-                onClick={() => setSelectedSize('todos')}
+                onClick={() => handleSelectSize('todos')}
                 className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
                   selectedSize === 'todos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
                 }`}
@@ -713,7 +753,7 @@ export default function App() {
               {availableSizes.map(sz => (
                 <button
                   key={sz}
-                  onClick={() => setSelectedSize(sz)}
+                  onClick={() => handleSelectSize(sz)}
                   className={`px-2.5 py-1 rounded-xl text-xs font-bold whitespace-nowrap transition border min-w-[32px] text-center ${
                     selectedSize.toLowerCase() === sz.toLowerCase()
                       ? 'bg-slate-900 text-white border-slate-900'
@@ -726,6 +766,24 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {/* Indicador de Filtro Ativo com Botão Limpar */}
+        {hasFilterActive && (
+          <div className="flex items-center justify-between bg-slate-100/90 px-3 py-1.5 rounded-xl text-[11px] font-medium text-slate-600">
+            <span className="truncate pr-2">
+              Filtro ativo: {selectedCategory !== 'todos' && `[${selectedCategory}] `}
+              {selectedSubcategory !== 'todos' && `[${selectedSubcategory}] `}
+              {selectedSize !== 'todos' && `[Tam: ${selectedSize}] `}
+              {search && `"${search}"`}
+            </span>
+            <button
+              onClick={handleClearAllFilters}
+              className="text-red-600 font-bold flex items-center gap-1 hover:underline shrink-0"
+            >
+              <RotateCcw className="w-3 h-3" /> Limpar
+            </button>
+          </div>
+        )}
       </div>
 
       <main className="max-w-xl mx-auto px-4 mt-4">
@@ -733,13 +791,20 @@ export default function App() {
           <div className="text-center py-14 bg-white border border-slate-200 rounded-3xl p-6 space-y-2">
             <ShoppingBag className="w-8 h-8 text-slate-300 mx-auto" />
             <p className="text-xs font-bold text-slate-700">Nenhum produto encontrado</p>
+            {hasFilterActive && (
+              <button
+                onClick={handleClearAllFilters}
+                className="text-xs text-blue-600 font-bold underline"
+              >
+                Limpar filtros e ver todos
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-3">
             {filtered.map(p => {
               const retailPrice = getRetailPrice(p);
               const inStock = p.stock_quantity > 0;
-
               return (
                 <div
                   key={p.id}
@@ -787,7 +852,6 @@ export default function App() {
                           R$ {retailPrice.toFixed(2)}
                         </span>
                       </div>
-
                       <button
                         disabled={!inStock}
                         className={`p-2 rounded-xl font-bold flex items-center justify-center transition shadow-2xs ${
@@ -832,13 +896,11 @@ export default function App() {
               <label className="text-xs font-black text-slate-800 uppercase tracking-wider block">
                 Escolha o Tamanho:
               </label>
-
               {selectedProduct.variants && selectedProduct.variants.length > 0 ? (
                 <div className="grid grid-cols-4 gap-2">
                   {selectedProduct.variants.map((v, idx) => {
                     const inStock = v.stock_quantity > 0;
                     const isSelected = chosenSize === v.size;
-
                     return (
                       <button
                         key={idx}
@@ -984,7 +1046,6 @@ export default function App() {
                 <span>Total:</span>
                 <span className="text-base font-black">R$ {itemsTotal.toFixed(2)}</span>
               </div>
-
               <button
                 onClick={handleSendWhatsApp}
                 className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 transition text-xs"
