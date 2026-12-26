@@ -483,6 +483,11 @@ export default function App() {
     if (!storeAdminAuth) {
       return (
         <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+          <style>{`
+            @media (max-width: 640px) {
+              input, select, textarea { font-size: 16px !important; }
+            }
+          `}</style>
           <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-sm text-center">
             <div className="w-12 h-12 bg-slate-900 text-white rounded-2xl flex items-center justify-center mx-auto">
               <Lock className="w-6 h-6" />
@@ -526,6 +531,11 @@ export default function App() {
     }
     return (
       <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans pb-28">
+        <style>{`
+          @media (max-width: 640px) {
+            input, select, textarea { font-size: 16px !important; }
+          }
+        `}</style>
         <header className="bg-white border-b border-slate-200 sticky top-0 z-20 px-4 py-3.5">
           <div className="max-w-2xl mx-auto flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -635,6 +645,9 @@ export default function App() {
       <style>{`
         html, body, #root { width: 100%; max-width: 100%; overflow-x: hidden; }
         body { margin: 0; }
+        @media (max-width: 640px) {
+          input, select, textarea { font-size: 16px !important; }
+        }
       `}</style>
       <header className="sticky top-0 z-30 w-full bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-xs">
         <div className="max-w-xl mx-auto px-4 py-3.5 flex items-center justify-between gap-2">
