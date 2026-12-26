@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { supabase } from '../supabase';
+import { supabase } from './supabase';
 import { Download, Search, Lock, LogOut, Image as ImageIcon, Loader2 } from 'lucide-react';
 
 // ====== SENHA DO GRUPO: troque aqui pelo que você quiser ======
