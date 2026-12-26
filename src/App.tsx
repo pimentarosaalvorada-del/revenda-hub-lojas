@@ -1,13 +1,11 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from './supabase';
 import { 
   ShoppingBag, Search, Plus, Minus, Trash2, 
   MessageCircle, Settings, X, Check, ArrowRight, ShieldCheck, Sparkles, Image as ImageIcon,
   UserPlus, Store, AlertCircle, Lock, Calendar, CheckCircle2, Ban, Download, ArrowLeft, Layers, RotateCcw
 } from 'lucide-react';
-
 const MASTER_PASSWORD = 'hub123';
-
 interface ProductVariant {
   id?: string;
   size: string;
@@ -15,7 +13,6 @@ interface ProductVariant {
   stock_quantity: number;
   image_url?: string;
 }
-
 interface ProductItem {
   id: string;
   name: string;
@@ -31,8 +28,8 @@ interface ProductItem {
   colors?: string;
   size?: string;
   variants?: ProductVariant[];
+  media?: string[];
 }
-
 interface DisplayCardItem {
   key: string;
   product: ProductItem;
@@ -41,7 +38,6 @@ interface DisplayCardItem {
   availableSizes: string[];
   totalColorStock: number;
 }
-
 interface CartItem {
   product: ProductItem;
   quantity: number;
@@ -49,7 +45,6 @@ interface CartItem {
   selectedSize: string;
   selectedColor: string;
 }
-
 interface StoreData {
   id: string;
   name: string;
@@ -61,7 +56,6 @@ interface StoreData {
   plano_vencimento?: string;
   created_at?: string;
 }
-
 export default function App() {
   const searchParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '');
@@ -73,29 +67,26 @@ export default function App() {
   const storeSlug = !isHome && !isMasterAdmin && !isRegister
     ? pathParts[0] || searchParams.get('loja') || ''
     : '';
-
   const [store, setStore] = useState<StoreData | null>(null);
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'todos' | 'disponiveis'>('todos');
-
   // Filtros de Categoria, Subcategoria e Tamanho sincronizados com a URL
   const [selectedCategory, setSelectedCategory] = useState<string>(searchParams.get('categoria') || 'todos');
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>(searchParams.get('subcategoria') || 'todos');
   const [selectedSize, setSelectedSize] = useState<string>(searchParams.get('tamanho') || 'todos');
-
   const [showCart, setShowCart] = useState(false);
   const [loading, setLoading] = useState(!isHome && !isMasterAdmin);
   const [storeNotFound, setStoreNotFound] = useState(false);
   const [customerName, setCustomerName] = useState('');
-
   // Modal com troca dinâmica de fotos e cores
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
   const [chosenColor, setChosenColor] = useState<string>('Padrão');
   const [chosenSize, setChosenSize] = useState<string>('');
   const [chosenQuantity, setChosenQuantity] = useState(1);
-
+  const [galleryIndex, setGalleryIndex] = useState(0);
+  const galleryRef = useRef<HTMLDivElement>(null);
   // Admin da loja
   const [isStoreAdminView, setIsStoreAdminView] = useState(isStoreAdminRoute);
   const [storeAdminAuth, setStoreAdminAuth] = useState(false);
@@ -103,40 +94,32 @@ export default function App() {
   const [editPriceList, setEditPriceList] = useState<{ [productId: string]: number }>({});
   const [editActiveList, setEditActiveList] = useState<{ [productId: string]: boolean }>({});
   const [savingStoreAdmin, setSavingStoreAdmin] = useState(false);
-
   // Atualiza a URL sem recarregar a página (permite copiar e compartilhar o link filtrado)
   const updateFilterUrl = (cat: string, sub: string, tam: string) => {
     const params = new URLSearchParams(window.location.search);
     if (cat && cat !== 'todos') params.set('categoria', cat);
     else params.delete('categoria');
-
     if (sub && sub !== 'todos') params.set('subcategoria', sub);
     else params.delete('subcategoria');
-
     if (tam && tam !== 'todos') params.set('tamanho', tam);
     else params.delete('tamanho');
-
     const query = params.toString();
     const newUrl = query ? `${window.location.pathname}?${query}` : window.location.pathname;
     window.history.replaceState({}, '', newUrl);
   };
-
   const handleSelectCategory = (cat: string) => {
     setSelectedCategory(cat);
     setSelectedSubcategory('todos');
     updateFilterUrl(cat, 'todos', selectedSize);
   };
-
   const handleSelectSubcategory = (sub: string) => {
     setSelectedSubcategory(sub);
     updateFilterUrl(selectedCategory, sub, selectedSize);
   };
-
   const handleSelectSize = (tam: string) => {
     setSelectedSize(tam);
     updateFilterUrl(selectedCategory, selectedSubcategory, tam);
   };
-
   const handleClearAllFilters = () => {
     setSelectedCategory('todos');
     setSelectedSubcategory('todos');
@@ -144,7 +127,6 @@ export default function App() {
     setSearch('');
     updateFilterUrl('todos', 'todos', 'todos');
   };
-
   useEffect(() => {
     if (!isHome && !isMasterAdmin && !isRegister && storeSlug) {
       loadStoreData();
@@ -152,7 +134,6 @@ export default function App() {
       setLoading(false);
     }
   }, [storeSlug, isHome, isMasterAdmin, isRegister]);
-
   const loadStoreData = async () => {
     setLoading(true);
     setStoreNotFound(false);
@@ -162,56 +143,58 @@ export default function App() {
         .select('*')
         .eq('slug', storeSlug)
         .maybeSingle();
-
       if (!storeData) {
         setStoreNotFound(true);
         setLoading(false);
         return;
       }
       setStore(storeData);
-
       const { data: baseProducts } = await supabase
         .from('products')
         .select('*')
         .order('name');
-
       const { data: variantsData } = await supabase
         .from('product_variants')
         .select('*');
-
       const varMap = new Map<string, ProductVariant[]>();
       (variantsData || []).forEach((v: any) => {
         const arr = varMap.get(v.product_id) || [];
         arr.push(v);
         varMap.set(v.product_id, arr);
       });
-
+      // Galeria de fotos extras (tabela product_media)
+      const { data: mediaData } = await supabase
+        .from('product_media')
+        .select('product_id, url, position')
+        .order('position', { ascending: true });
+      const mediaMap = new Map<string, string[]>();
+      (mediaData || []).forEach((m: any) => {
+        const arr = mediaMap.get(m.product_id) || [];
+        arr.push(m.url);
+        mediaMap.set(m.product_id, arr);
+      });
       const { data: customData } = await supabase
         .from('store_products')
         .select('*')
         .eq('store_id', storeData.id);
-
       const customMap = new Map((customData || []).map(cp => [cp.product_id, cp]));
       const initialPrices: { [key: string]: number } = {};
       const initialActives: { [key: string]: boolean } = {};
-
       const list: ProductItem[] = (baseProducts || []).map(p => {
         const custom = customMap.get(p.id);
         const defaultRetailPrice = Number(p.price);
         const finalPrice = custom?.custom_price !== undefined ? Number(custom.custom_price) : defaultRetailPrice;
         const active = custom?.is_active !== undefined ? custom.is_active : true;
-
         initialPrices[p.id] = finalPrice;
         initialActives[p.id] = active;
-
         return { 
           ...p, 
           custom_price: finalPrice, 
           is_active: active,
-          variants: varMap.get(p.id) || []
+          variants: varMap.get(p.id) || [],
+          media: mediaMap.get(p.id) || []
         };
       });
-
       setProducts(list);
       setEditPriceList(initialPrices);
       setEditActiveList(initialActives);
@@ -222,26 +205,21 @@ export default function App() {
       setLoading(false);
     }
   };
-
   const getRetailPrice = (p: ProductItem) => p.custom_price ?? Number(p.price);
   const getHubCostPrice = (p: ProductItem) => p.cost_price !== null && p.cost_price !== undefined ? Number(p.cost_price) : Number(p.price);
-
   // Abertura do modal já pré-selecionando a cor do card clicado
   const handleOpenProductSelection = (product: ProductItem, initialColor?: string) => {
     setSelectedProduct(product);
     setChosenQuantity(1);
-
+    setGalleryIndex(0);
     const hasVars = product.variants && product.variants.length > 0;
     if (hasVars) {
       const targetColor = initialColor && initialColor !== 'Padrão'
         ? initialColor
         : (product.variants![0].color || 'Padrão');
-
       setChosenColor(targetColor);
-
       const matchingVariants = product.variants!.filter(v => (v.color || 'Padrão').toLowerCase() === targetColor.toLowerCase());
       const firstAvail = matchingVariants.find(v => v.stock_quantity > 0) || matchingVariants[0] || product.variants![0];
-
       if (selectedSize !== 'todos') {
         const matchSize = matchingVariants.find(v => v.size.toLowerCase() === selectedSize.toLowerCase() && v.stock_quantity > 0);
         setChosenSize(matchSize ? matchSize.size : (firstAvail ? firstAvail.size : ''));
@@ -253,7 +231,6 @@ export default function App() {
       setChosenSize(product.size || 'Único');
     }
   };
-
   // Cores disponíveis da peça com suas respectivas fotos
   const activeProductColors = useMemo(() => {
     if (!selectedProduct || !selectedProduct.variants || selectedProduct.variants.length === 0) {
@@ -268,19 +245,41 @@ export default function App() {
     });
     return Array.from(colorMap.entries()).map(([color, img]) => ({ color, img }));
   }, [selectedProduct]);
-
-  // Foto em destaque no modal que troca conforme a cor selecionada
-  const activeModalImage = useMemo(() => {
-    if (!selectedProduct) return '';
+  // Galeria do-modal: capa + fotos extras + fotos das cores com estoque
+  const modalGallery = useMemo(() => {
+    if (!selectedProduct) return [];
+    const imgs: string[] = [];
+    const push = (u?: string | null) => {
+      if (u && !imgs.includes(u)) imgs.push(u);
+    };
+    push(selectedProduct.image_url);
+    (selectedProduct.media || []).forEach(push);
     if (selectedProduct.variants && selectedProduct.variants.length > 0) {
-      const varWithImg = selectedProduct.variants.find(
-        v => (v.color || 'Padrão').toLowerCase() === chosenColor.toLowerCase() && v.image_url
-      );
-      if (varWithImg?.image_url) return varWithImg.image_url;
+      const colorStock = new Map<string, number>();
+      selectedProduct.variants.forEach(v => {
+        const c = (v.color?.trim() || 'Padrão').toLowerCase();
+        colorStock.set(c, (colorStock.get(c) || 0) + (v.stock_quantity || 0));
+      });
+      selectedProduct.variants.forEach(v => {
+        const c = (v.color?.trim() || 'Padrão').toLowerCase();
+        if ((colorStock.get(c) || 0) > 0) push(v.image_url);
+      });
     }
-    return selectedProduct.image_url || '';
-  }, [selectedProduct, chosenColor]);
-
+    return imgs;
+  }, [selectedProduct]);
+  const goToGallery = (idx: number) => {
+    const el = galleryRef.current;
+    if (!el) return;
+    const clamped = Math.max(0, Math.min(idx, modalGallery.length - 1));
+    el.scrollTo({ left: el.clientWidth * clamped, behavior: 'smooth' });
+    setGalleryIndex(clamped);
+  };
+  const handleGalleryScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (!el.clientWidth) return;
+    const idx = Math.round(el.scrollLeft / el.clientWidth);
+    if (idx !== galleryIndex) setGalleryIndex(idx);
+  };
   // Variações da cor atualmente selecionada no modal
   const variantsForChosenColor = useMemo(() => {
     if (!selectedProduct || !selectedProduct.variants) return [];
@@ -288,19 +287,16 @@ export default function App() {
       v => (v.color || 'Padrão').toLowerCase() === chosenColor.toLowerCase()
     );
   }, [selectedProduct, chosenColor]);
-
   const handleConfirmAddToCart = () => {
     if (!selectedProduct) return;
     if (!chosenSize) {
       alert('Por favor, selecione um tamanho.');
       return;
     }
-
     setCart(prev => {
       const existingIndex = prev.findIndex(
         i => i.product.id === selectedProduct.id && i.selectedSize === chosenSize && i.selectedColor === chosenColor
       );
-
       if (existingIndex > -1) {
         return prev.map((item, idx) =>
           idx === existingIndex
@@ -308,7 +304,6 @@ export default function App() {
             : item
         );
       }
-
       return [
         ...prev,
         {
@@ -320,11 +315,9 @@ export default function App() {
         },
       ];
     });
-
     setSelectedProduct(null);
     setShowCart(true);
   };
-
   const updateCartQtd = (index: number, delta: number) => {
     setCart(prev =>
       prev
@@ -338,12 +331,9 @@ export default function App() {
         .filter(Boolean) as CartItem[]
     );
   };
-
   const itemsTotal = cart.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
-
   const handleSendWhatsApp = () => {
     if (!store || cart.length === 0) return;
-
     let msg = `🛍️ *NOVO PEDIDO - ${store.name.toUpperCase()}*\n`;
     msg += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
     msg += `*ITENS ESCOLHIDOS:*\n`;
@@ -360,11 +350,9 @@ export default function App() {
     msg += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
     msg += `👤 *Cliente:* ${customerName.trim() || 'Não informado'}\n\n`;
     msg += `Olá! Montei meu pedido no catálogo. Como combinamos o pagamento e a entrega?`;
-
     const cleanWhats = store.whatsapp.replace(/\D/g, '');
     window.open(`https://wa.me/55${cleanWhats}?text=${encodeURIComponent(msg)}`, '_blank');
   };
-
   const handleDownloadImage = async (imageUrl: string, productName: string) => {
     try {
       const response = await fetch(imageUrl);
@@ -381,7 +369,6 @@ export default function App() {
       window.open(imageUrl, '_blank');
     }
   };
-
   const handleSaveStoreAdmin = async () => {
     if (!store) return;
     setSavingStoreAdmin(true);
@@ -392,11 +379,9 @@ export default function App() {
         custom_price: editPriceList[p.id] ?? Number(p.price),
         is_active: editActiveList[p.id] ?? true,
       }));
-
       const { error } = await supabase
         .from('store_products')
         .upsert(rows, { onConflict: 'store_id,product_id' });
-
       if (error) throw error;
       alert('Preços e catálogo atualizados com sucesso!');
       loadStoreData();
@@ -406,7 +391,6 @@ export default function App() {
       setSavingStoreAdmin(false);
     }
   };
-
   // Categorias disponíveis
   const availableCategories = useMemo(() => {
     const set = new Set<string>();
@@ -415,7 +399,6 @@ export default function App() {
     });
     return Array.from(set).sort();
   }, [products]);
-
   // Subcategorias disponíveis
   const availableSubcategories = useMemo(() => {
     const set = new Set<string>();
@@ -427,7 +410,6 @@ export default function App() {
     });
     return Array.from(set).sort();
   }, [products, selectedCategory]);
-
   // Tamanhos disponíveis
   const availableSizes = useMemo(() => {
     const set = new Set<string>();
@@ -440,12 +422,10 @@ export default function App() {
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   }, [products]);
-
   // Desmembra visualmente por cor para exibir no feed
   const displayCards: DisplayCardItem[] = useMemo(() => {
     const activeProducts = products.filter(p => p.is_active !== false);
     const cards: DisplayCardItem[] = [];
-
     activeProducts.forEach(p => {
       if (p.variants && p.variants.length > 0) {
         const colorMap = new Map<string, ProductVariant[]>();
@@ -455,13 +435,11 @@ export default function App() {
           list.push(v);
           colorMap.set(c, list);
         });
-
         colorMap.forEach((vars, colorName) => {
           const varWithImg = vars.find(v => v.image_url);
           const coverImage = varWithImg?.image_url || p.image_url || '';
           const availableSizes = vars.filter(v => v.stock_quantity > 0).map(v => v.size);
           const totalColorStock = vars.reduce((acc, v) => acc + (v.stock_quantity || 0), 0);
-
           cards.push({
             key: `${p.id}-${colorName}`,
             product: p,
@@ -482,10 +460,8 @@ export default function App() {
         });
       }
     });
-
     return cards;
   }, [products]);
-
   // Filtro sobre os cards por cor
   const filteredCards = displayCards.filter(card => {
     const p = card.product;
@@ -493,17 +469,13 @@ export default function App() {
       card.colorName.toLowerCase().includes(search.toLowerCase()) ||
       (p.category && p.category.toLowerCase().includes(search.toLowerCase())) ||
       (p.subcategory && p.subcategory.toLowerCase().includes(search.toLowerCase()));
-
     const matchesStock = filterMode === 'todos' ? true : card.totalColorStock > 0;
     const matchesCategory = selectedCategory === 'todos' || (p.category?.trim().toLowerCase() === selectedCategory.toLowerCase());
     const matchesSubcategory = selectedSubcategory === 'todos' || (p.subcategory?.trim().toLowerCase() === selectedSubcategory.toLowerCase());
     const matchesSize = selectedSize === 'todos' || card.availableSizes.some(s => s.toLowerCase() === selectedSize.toLowerCase());
-
     return matchesSearch && matchesStock && matchesCategory && matchesSubcategory && matchesSize;
   });
-
   const hasFilterActive = selectedCategory !== 'todos' || selectedSubcategory !== 'todos' || selectedSize !== 'todos' || search !== '';
-
   // ==========================================
   // 1. TELA ADMIN DA PRÓPRIA LOJA (REVENDEDOR)
   // ==========================================
@@ -552,7 +524,6 @@ export default function App() {
         </div>
       );
     }
-
     return (
       <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans pb-28">
         <header className="bg-white border-b border-slate-200 sticky top-0 z-20 px-4 py-3.5">
@@ -579,7 +550,6 @@ export default function App() {
             </button>
           </div>
         </header>
-
         <main className="max-w-2xl mx-auto px-4 mt-6 space-y-4">
           <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 text-xs text-blue-900 space-y-1">
             <p className="font-bold flex items-center gap-1.5">
@@ -589,7 +559,6 @@ export default function App() {
               O <strong>Custo Hub</strong> é o seu valor de atacado. Defina ao lado o seu <strong>Preço de Venda</strong> para o seu cliente final na vitrine.
             </p>
           </div>
-
           <div className="space-y-3">
             {products.map(p => {
               const hubCost = getHubCostPrice(p);
@@ -629,7 +598,6 @@ export default function App() {
                       )}
                     </div>
                   </div>
-
                   <div className="flex items-center gap-2 self-end sm:self-center">
                     <span className="text-xs font-bold text-slate-500">Seu Preço de Venda:</span>
                     <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2 py-1">
@@ -652,7 +620,6 @@ export default function App() {
       </div>
     );
   }
-
   // ==========================================
   // 2. TELA DA VITRINE (CLIENTES)
   // ==========================================
@@ -663,7 +630,6 @@ export default function App() {
       </div>
     );
   }
-
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans antialiased pb-32">
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-xs">
@@ -712,7 +678,6 @@ export default function App() {
           </div>
         </div>
       </header>
-
       <div className="max-w-xl mx-auto px-4 mt-3.5">
         <div 
           style={{ 
@@ -733,7 +698,6 @@ export default function App() {
           </div>
         </div>
       </div>
-
       <div className="max-w-xl mx-auto px-4 mt-3.5 space-y-2.5">
         <div className="relative">
           <Search className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
@@ -745,7 +709,6 @@ export default function App() {
             className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs font-medium placeholder-slate-400 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 shadow-2xs transition"
           />
         </div>
-
         <div className="flex gap-2 text-xs font-bold">
           <button
             onClick={() => setFilterMode('todos')}
@@ -768,7 +731,6 @@ export default function App() {
             Apenas em Estoque
           </button>
         </div>
-
         {/* Barra de Categorias */}
         {availableCategories.length > 0 && (
           <div className="space-y-1">
@@ -800,7 +762,6 @@ export default function App() {
             </div>
           </div>
         )}
-
         {/* Barra de Subcategorias */}
         {availableSubcategories.length > 0 && (
           <div className="space-y-1">
@@ -832,7 +793,6 @@ export default function App() {
             </div>
           </div>
         )}
-
         {/* Barra de Tamanhos */}
         {availableSizes.length > 0 && (
           <div className="space-y-1">
@@ -864,7 +824,6 @@ export default function App() {
             </div>
           </div>
         )}
-
         {/* Indicador de Filtro Ativo com Botão Limpar */}
         {hasFilterActive && (
           <div className="flex items-center justify-between bg-slate-100/90 px-3 py-1.5 rounded-xl text-[11px] font-medium text-slate-600">
@@ -883,7 +842,6 @@ export default function App() {
           </div>
         )}
       </div>
-
       {/* Grid Principal com os cards separados por Cor */}
       <main className="max-w-xl mx-auto px-4 mt-4">
         {filteredCards.length === 0 ? (
@@ -905,7 +863,6 @@ export default function App() {
               const p = card.product;
               const retailPrice = getRetailPrice(p);
               const inStock = card.totalColorStock > 0;
-
               return (
                 <div
                   key={card.key}
@@ -933,7 +890,6 @@ export default function App() {
                       {inStock ? 'Pronta Entrega' : 'Esgotado'}
                     </span>
                   </div>
-
                   <div className="p-3 flex flex-col justify-between flex-1">
                     <div>
                       <h3 className="font-extrabold text-xs text-slate-900 line-clamp-2 leading-snug group-hover:text-blue-600 transition">
@@ -952,7 +908,6 @@ export default function App() {
                         )}
                       </div>
                     </div>
-
                     <div className="mt-3 pt-2 border-t border-slate-100 flex items-end justify-between">
                       <div>
                         <span className="text-[9px] font-bold text-slate-400 block uppercase">
@@ -980,8 +935,7 @@ export default function App() {
           </div>
         )}
       </main>
-
-      {/* Modal com Troca de Fotos e Cores em tempo real */}
+      {/* Modal do Produto com Galeria de Fotos e Cores */}
       {selectedProduct && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs animate-in fade-in">
           <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[92vh] overflow-y-auto space-y-4">
@@ -996,18 +950,72 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-
-            {/* Foto dinâmica que troca com o toque na cor */}
-            <div className="w-full h-52 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
-              {activeModalImage ? (
-                <img src={activeModalImage} alt={selectedProduct.name} className="w-full h-full object-cover transition duration-300" />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-slate-300">
-                  <ImageIcon className="w-10 h-10" />
+            {/* GALERIA DE FOTOS (capa + extras + cores com estoque) */}
+            {modalGallery.length > 0 ? (
+              <div className="space-y-2">
+                <div className="relative w-full h-56 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
+                  <div
+                    ref={galleryRef}
+                    onScroll={handleGalleryScroll}
+                    className="flex w-full h-full overflow-x-auto snap-x snap-mandatory no-scrollbar"
+                  >
+                    {modalGallery.map((url, idx) => (
+                      <div key={idx} className="w-full h-full shrink-0 snap-center">
+                        <img
+                          src={url}
+                          alt={`${selectedProduct.name} foto ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  {modalGallery.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => goToGallery(galleryIndex - 1)}
+                        disabled={galleryIndex <= 0}
+                        className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-white/85 text-slate-800 shadow-sm transition disabled:opacity-30"
+                        aria-label="Foto anterior"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => goToGallery(galleryIndex + 1)}
+                        disabled={galleryIndex >= modalGallery.length - 1}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-white/85 text-slate-800 shadow-sm transition disabled:opacity-30"
+                        aria-label="Próxima foto"
+                      >
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                      <span className="absolute bottom-2 right-2 bg-slate-900/70 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+                        {galleryIndex + 1}/{modalGallery.length}
+                      </span>
+                    </>
+                  )}
                 </div>
-              )}
-            </div>
-
+                {modalGallery.length > 1 && (
+                  <div className="flex justify-center gap-1.5">
+                    {modalGallery.map((_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => goToGallery(idx)}
+                        className={`h-1.5 rounded-full transition-all ${
+                          idx === galleryIndex ? 'w-4 bg-slate-900' : 'w-1.5 bg-slate-300'
+                        }`}
+                        aria-label={`Ir para foto ${idx + 1}`}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="w-full h-56 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-300">
+                <ImageIcon className="w-10 h-10" />
+              </div>
+            )}
             {/* Seletor de Cores com Miniaturas */}
             {activeProductColors.length > 1 && (
               <div className="space-y-1.5">
@@ -1028,6 +1036,11 @@ export default function App() {
                           ) || [];
                           const firstAvail = varsInThisColor.find(v => v.stock_quantity > 0) || varsInThisColor[0];
                           if (firstAvail) setChosenSize(firstAvail.size);
+                          const colorImg = varsInThisColor.find(v => v.image_url)?.image_url;
+                          if (colorImg) {
+                            const idx = modalGallery.indexOf(colorImg);
+                            if (idx >= 0) goToGallery(idx);
+                          }
                         }}
                         className={`flex items-center gap-1.5 p-1.5 pr-3 rounded-xl border text-xs font-bold transition shrink-0 ${
                           isSelected
@@ -1047,7 +1060,6 @@ export default function App() {
                 </div>
               </div>
             )}
-
             {/* Seletor de Tamanhos correspondente à cor selecionada */}
             <div className="space-y-2">
               <label className="text-[11px] font-black text-slate-800 uppercase tracking-wider block">
@@ -1086,7 +1098,6 @@ export default function App() {
                 </div>
               )}
             </div>
-
             <div className="flex items-center justify-between pt-2 border-t border-slate-100">
               <span className="text-xs font-black text-slate-800 uppercase">Quantidade:</span>
               <div className="flex items-center border border-slate-200 rounded-xl bg-slate-50">
@@ -1107,7 +1118,6 @@ export default function App() {
                 </button>
               </div>
             </div>
-
             <button
               onClick={handleConfirmAddToCart}
               className="w-full py-3.5 bg-slate-900 hover:bg-slate-800 text-white font-black rounded-2xl flex items-center justify-center gap-2 shadow-lg transition text-xs"
@@ -1117,7 +1127,6 @@ export default function App() {
           </div>
         </div>
       )}
-
       {/* Botão Flutuante da Sacola */}
       {cart.length > 0 && !showCart && (
         <div className="fixed bottom-4 left-4 right-4 z-20 max-w-xl mx-auto">
@@ -1138,7 +1147,6 @@ export default function App() {
           </button>
         </div>
       )}
-
       {/* Drawer da Sacola */}
       {showCart && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs">
@@ -1152,7 +1160,6 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-
             <div className="divide-y divide-slate-100 max-h-52 overflow-y-auto space-y-2 pr-1">
               {cart.map((item, index) => (
                 <div key={index} className="pt-2 flex items-center justify-between text-xs">
@@ -1183,7 +1190,6 @@ export default function App() {
                 </div>
               ))}
             </div>
-
             <div className="border-t border-slate-100 pt-3 space-y-2">
               <label className="text-[11px] font-black text-slate-800 uppercase tracking-wider block">
                 Seu Nome (para atendimento)
@@ -1196,7 +1202,6 @@ export default function App() {
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-slate-900 font-medium text-xs"
               />
             </div>
-
             <div className="border-t border-slate-100 pt-3 space-y-3">
               <div className="flex justify-between items-center text-xs font-black text-slate-900">
                 <span>Total:</span>
