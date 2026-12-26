@@ -231,7 +231,7 @@ export default function App() {
       setChosenSize(product.size || 'Único');
     }
   };
-  // Cores disponíveis da peça com suas respectivas fotos
+  // Cores disponíveis da peça com suas respectivas fotos (somente cores com estoque)
   const activeProductColors = useMemo(() => {
     if (!selectedProduct || !selectedProduct.variants || selectedProduct.variants.length === 0) {
       return selectedProduct?.colors ? [{ color: selectedProduct.colors, img: selectedProduct.image_url || '' }] : [{ color: 'Padrão', img: selectedProduct?.image_url || '' }];
@@ -243,7 +243,12 @@ export default function App() {
         colorMap.set(c, v.image_url || selectedProduct.image_url || '');
       }
     });
-    return Array.from(colorMap.entries()).map(([color, img]) => ({ color, img }));
+    const withStock = Array.from(colorMap.entries()).filter(([color]) =>
+      selectedProduct.variants!.some(
+        v => (v.color?.trim() || 'Padrão') === color && v.stock_quantity > 0
+      )
+    );
+    return withStock.map(([color, img]) => ({ color, img }));
   }, [selectedProduct]);
   // Galeria do modal: capa + fotos extras + fotos das cores com estoque
   const modalGallery = useMemo(() => {
@@ -422,7 +427,7 @@ export default function App() {
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   }, [products]);
-  // Desmembra visualmente por cor para exibir no feed
+  // Desmembra visualmente por cor para exibir no feed (somente cores/produtos com estoque)
   const displayCards: DisplayCardItem[] = useMemo(() => {
     const activeProducts = products.filter(p => p.is_active !== false);
     const cards: DisplayCardItem[] = [];
@@ -436,10 +441,11 @@ export default function App() {
           colorMap.set(c, list);
         });
         colorMap.forEach((vars, colorName) => {
+          const totalColorStock = vars.reduce((acc, v) => acc + (v.stock_quantity || 0), 0);
+          if (totalColorStock <= 0) return; // cor esgotada não aparece na vitrine
           const varWithImg = vars.find(v => v.image_url);
           const coverImage = varWithImg?.image_url || p.image_url || '';
           const availableSizes = vars.filter(v => v.stock_quantity > 0).map(v => v.size);
-          const totalColorStock = vars.reduce((acc, v) => acc + (v.stock_quantity || 0), 0);
           cards.push({
             key: `${p.id}-${colorName}`,
             product: p,
@@ -450,6 +456,7 @@ export default function App() {
           });
         });
       } else {
+        if ((p.stock_quantity || 0) <= 0) return; // produto sem estoque não aparece
         cards.push({
           key: p.id,
           product: p,
@@ -1033,7 +1040,7 @@ export default function App() {
                 <ImageIcon className="w-10 h-10" />
               </div>
             )}
-            {/* Seletor de Cores com Miniaturas */}
+            {/* Seletor de Cores com Miniaturas (somente cores com estoque) */}
             {activeProductColors.length > 1 && (
               <div className="space-y-1.5">
                 <label className="text-[11px] font-black text-slate-800 uppercase tracking-wider block">
