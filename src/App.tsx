@@ -245,7 +245,7 @@ export default function App() {
     });
     return Array.from(colorMap.entries()).map(([color, img]) => ({ color, img }));
   }, [selectedProduct]);
-  // Galeria do-modal: capa + fotos extras + fotos das cores com estoque
+  // Galeria do modal: capa + fotos extras + fotos das cores com estoque
   const modalGallery = useMemo(() => {
     if (!selectedProduct) return [];
     const imgs: string[] = [];
@@ -869,12 +869,12 @@ export default function App() {
                   onClick={() => inStock && handleOpenProductSelection(p, card.colorName)}
                   className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden flex flex-col justify-between shadow-2xs hover:border-slate-400 transition cursor-pointer group"
                 >
-                  <div className="w-full aspect-square bg-slate-100 relative overflow-hidden flex items-center justify-center">
+                  <div className="w-full aspect-square bg-slate-50 relative overflow-hidden flex items-center justify-center">
                     {card.coverImage ? (
                       <img 
                         src={card.coverImage} 
                         alt={`${p.name} - ${card.colorName}`} 
-                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                        className="w-full h-full object-contain group-hover:scale-105 transition duration-300"
                       />
                     ) : (
                       <div className="flex flex-col items-center justify-center text-slate-300 gap-1">
@@ -950,21 +950,21 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            {/* GALERIA DE FOTOS (capa + extras + cores com estoque) */}
+            {/* GALERIA DE FOTOS (capa + extras + cores com estoque) — foto inteira sem corte */}
             {modalGallery.length > 0 ? (
               <div className="space-y-2">
-                <div className="relative w-full h-56 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
+                <div className="relative w-full aspect-square rounded-2xl overflow-hidden bg-white border border-slate-200">
                   <div
                     ref={galleryRef}
                     onScroll={handleGalleryScroll}
                     className="flex w-full h-full overflow-x-auto snap-x snap-mandatory no-scrollbar"
                   >
                     {modalGallery.map((url, idx) => (
-                      <div key={idx} className="w-full h-full shrink-0 snap-center">
+                      <div key={idx} className="w-full h-full shrink-0 snap-center flex items-center justify-center bg-white">
                         <img
                           src={url}
                           alt={`${selectedProduct.name} foto ${idx + 1}`}
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-contain"
                         />
                       </div>
                     ))}
@@ -1012,7 +1012,7 @@ export default function App() {
                 )}
               </div>
             ) : (
-              <div className="w-full h-56 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-300">
+              <div className="w-full aspect-square rounded-2xl overflow-hidden bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-300">
                 <ImageIcon className="w-10 h-10" />
               </div>
             )}
