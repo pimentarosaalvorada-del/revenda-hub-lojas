@@ -5,7 +5,7 @@ import {
   MessageCircle, Settings, X, Check, ArrowRight, ShieldCheck, Sparkles, Image as ImageIcon,
   UserPlus, Store, AlertCircle, Lock, Calendar, CheckCircle2, Ban, Download, ArrowLeft, Layers, RotateCcw
 } from 'lucide-react';
-import DownloadsPage from './downloads/DownloadsPage';
+import DownloadsPage from './DownloadsPage';
 const MASTER_PASSWORD = 'hub123';
 interface ProductVariant {
   id?: string;
