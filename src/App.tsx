@@ -631,32 +631,36 @@ export default function App() {
     );
   }
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans antialiased pb-32">
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-xs">
-        <div className="max-w-xl mx-auto px-4 py-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F8FAFC] text-slate-900 font-sans antialiased pb-32">
+      <style>{`
+        html, body, #root { width: 100%; max-width: 100%; overflow-x: hidden; }
+        body { margin: 0; }
+      `}</style>
+      <header className="sticky top-0 z-30 w-full bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-xs">
+        <div className="max-w-xl mx-auto px-4 py-3.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <div 
               style={{ backgroundColor: store.primary_color || '#0b1329' }} 
-              className="w-10 h-10 rounded-2xl flex items-center justify-center text-white font-black text-sm shadow-xs"
+              className="w-10 h-10 shrink-0 rounded-2xl flex items-center justify-center text-white font-black text-sm shadow-xs"
             >
               {store.name.substring(0, 2).toUpperCase()}
             </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h1 className="text-sm font-extrabold text-slate-900 tracking-tight leading-none">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h1 className="text-sm font-extrabold text-slate-900 tracking-tight leading-none truncate">
                   {store.name}
                 </h1>
-                <span className="flex h-2 w-2 relative">
+                <span className="flex h-2 w-2 relative shrink-0">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                 </span>
               </div>
-              <p className="text-[11px] font-semibold text-slate-500 mt-0.5 flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3 text-emerald-600 inline" /> Atendimento via WhatsApp
+              <p className="text-[11px] font-semibold text-slate-500 mt-0.5 flex items-center gap-1 truncate">
+                <ShieldCheck className="w-3 h-3 text-emerald-600 inline shrink-0" /> Atendimento via WhatsApp
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={() => setIsStoreAdminView(true)}
               className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-50 rounded-xl transition"
